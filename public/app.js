@@ -249,6 +249,7 @@ let shown = '';
 function render() {
   document.documentElement.lang = lang;
   const app = $('#app');
+  if (S.stuck) { app.innerHTML = door(`<h1>${t('Can’t load right now', 'No se puede cargar')}</h1><p>${t('You’re still signed in. Check your connection and try again.', 'Tu sesión sigue abierta. Revisa tu conexión e inténtalo de nuevo.')}</p><button class="btn main" data-retry>${t('Try again', 'Intentar de nuevo')}</button>`); return; }
   if (!S.me || !S.d) { app.innerHTML = signin(); document.title = 'Wild Child Teachers'; return; }
   const [v, x] = route(), key = location.hash, y = scrollY, n = unread();
   if (v === 'messages' && x && x !== 'all' && (P(x).gone || x === S.me.id)) { location.hash = '#messages'; return; }
@@ -344,7 +345,8 @@ document.addEventListener('click', async (e) => {
   const b = e.target.closest('button,[data-close]'); if (!b) return; const x = b.dataset;
   if ('close' in x) return dlg.close();
   if (x.lang) { lang = x.lang; store.setItem('wc-lang', lang); return render(); }
-  if (x.iam) { try { await api('login', { password: S.pass, id: x.iam }); S.pass = ''; S.people = null; await load(); render(); } catch (err) { const m = say(err.message); if (['wrong', 'locked', 'person'].includes(err.message)) S.people = null; render(); $('.err').textContent = m; } return; }
+  if (x.iam) { const all = [...document.querySelectorAll('[data-iam]')]; if (b.disabled) return; all.forEach((e) => { e.disabled = true; }); b.textContent = t('Opening…', 'Abriendo…'); try { await api('login', { password: S.pass, id: x.iam }); S.pass = ''; S.people = null; await load(); render(); } catch (err) { const m = say(err.message); if (['wrong', 'locked', 'person'].includes(err.message)) S.people = null; render(); $('.err').textContent = m; } return; }
+  if ('retry' in x) { b.disabled = true; return boot(); }
   if (x.go) { if (dlg.open) dlg.close(); return go(x.go); }
   if ('past' in x) return pastWeeks();
   if (x.sat) { S.kidsView = 'day'; location.hash = '#kids'; return go(x.sat); }
@@ -409,7 +411,7 @@ document.addEventListener('visibilitychange', () => { if (quiet()) { load().then
 
 async function boot() {
   if (location.hash.startsWith('#join=')) history.replaceState(null, '', '/');
-  try { const { me } = await api('session'); if (me) { await load(); } } catch (e) { if (e.message !== 'signin') toast(t('Couldn’t load. Check your connection and refresh.', 'No se pudo cargar. Revisa tu conexión y actualiza.')); }
+  try { const { me } = await api('session'); S.stuck = false; if (me) await load(); } catch (e) { S.stuck = e.message !== 'signin'; }
   render(); openChat();
 }
 boot();

@@ -6,7 +6,7 @@ import { harmony } from '../lib/harmony.js';
 import { STAFF, MENU, WEEKS, NEW_PEOPLE, COLORS, colorOf, photoOf, ROLES, DUTY_RULES, isOldRule } from '../lib/seed.js';
 
 class Bad extends Error { constructor(code, status = 400) { super(code); this.status = status; } }
-const COOKIE = 'wct', DAYS90 = 90 * 864e5;
+const COOKIE = 'wct', KEEP = 390 * 864e5;
 const sha = (s) => crypto.createHash('sha256').update(s).digest('hex');
 const uid = (p) => p + crypto.randomBytes(6).toString('hex');
 const S = (v, n = 200) => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim().slice(0, n) : '');
@@ -25,8 +25,8 @@ const sign = (s) => crypto.createHmac('sha256', secret()).update(s).digest('base
 const same = (a, b) => { const x = Buffer.from(String(a)), y = Buffer.from(String(b)); return x.length === y.length && crypto.timingSafeEqual(x, y); };
 const hashPin = (pin) => { const salt = crypto.randomBytes(16).toString('hex'); return salt + ':' + crypto.scryptSync(pin, salt, 32).toString('hex'); };
 const checkPin = (pin, h) => { const [salt, k] = String(h).split(':'); return same(crypto.scryptSync(pin, salt, 32).toString('hex'), k); };
-const setCookie = (res, v, age) => res.setHeader('Set-Cookie', `${COOKIE}=${v}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${age}${process.env.DATA_DIR ? '' : '; Secure'}`);
-const startSession = (res, p, d) => { const b = `${p.id}.${p.ver}.${d.pwv || 0}.${Date.now() + DAYS90}`; setCookie(res, `${b}.${sign(b)}`, DAYS90 / 1000); };
+const setCookie = (res, v, age) => res.setHeader('Set-Cookie', `${COOKIE}=${v}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${age}${process.env.DATA_DIR ? '' : '; Secure'}`);
+const startSession = (res, p, d) => { const b = `${p.id}.${p.ver}.${d.pwv || 0}.${Date.now() + KEEP}`; setCookie(res, `${b}.${sign(b)}`, KEEP / 1000); };
 
 // One password for the whole team. It starts as TEAM_PASSWORD_HASH (salt:scrypt) and can be changed on the Team page,
 // which signs everyone out. The password itself is never stored.
@@ -70,7 +70,7 @@ const pair = (a, b) => `messages/${[a, b].sort().join('__')}.json`;
 const person = (doc, id) => { const p = doc.people.find((x) => x.id === id); if (!p) throw new Bad('person'); return p; };
 const pub = (p) => ({ id: p.id, name: p.name, role: p.role, roleEs: p.roleEs || '', admin: p.admin, phone: p.phone, color: colorOf(p), photo: photoOf(p), joined: !!p.seen });
 
-async function who(req) {
+async function who(req, res) {
   const m = (req.headers.cookie || '').match(/(?:^|;\s*)wct=([^;]+)/);
   if (!m) return null;
   const i = m[1].lastIndexOf('.'), b = m[1].slice(0, i);
@@ -78,7 +78,10 @@ async function who(req) {
   const [id, ver, pwv, exp] = b.split('.');
   if (!(Number(exp) > Date.now())) return null;
   const d = await getStaff(), p = d.people.find((x) => x.id === id);
-  return p && String(p.ver) === ver && String(d.pwv || 0) === pwv ? p : null;
+  if (!p || String(p.ver) !== ver || String(d.pwv || 0) !== pwv) return null;
+  // Every visit renews the sign-in, so a device that's used stays signed in.
+  if (res && Number(exp) - Date.now() < KEEP - 864e5) startSession(res, p, d);
+  return p;
 }
 
 const weekName = (m) => `weeks/${m}.json`;
@@ -97,15 +100,16 @@ const needAdmin = (me) => { if (!me.admin) throw new Bad('admin', 403); };
 const mustStaff = async (id) => { person(await getStaff(), id); return id; };
 
 const open = {
-  async session(b, req) { const p = await who(req); return { me: p ? pub(p) : null }; },
+  async session(b, req, res) { const p = await who(req, res); return { me: p ? pub(p) : null }; },
   // Step 1: the password. Only then are the team's names shown.
   async enter(b, req) { const d = await checkPassword(b, req); return { people: d.people.map((p) => ({ id: p.id, name: p.name, color: colorOf(p) })) }; },
   // Step 2: who you are.
   async login(b, req, res) {
-    await checkPassword(b, req);
-    const { doc, out } = await editStaff((d) => { const p = person(d, b.id); p.seen = true; return p; });
-    startSession(res, out, doc);
-    return { me: pub(out) };
+    const d = await checkPassword(b, req), p = person(d, b.id);
+    // Noting the first sign-in is a nicety: never let it stop someone getting in.
+    if (!p.seen) await editStaff((x) => { person(x, p.id).seen = true; }).catch((e) => console.error('[seen]', e.message));
+    startSession(res, p, d);
+    return { me: { ...pub(p), joined: true } };
   },
   async logout(b, req, res) { setCookie(res, '', 0); return {}; },
 };
@@ -268,7 +272,7 @@ export default async function handler(req, res) {
     const o = req.headers.origin; if (o && new URL(o).host !== (req.headers['x-forwarded-host'] || req.headers.host)) throw new Bad('origin', 403);
     const b = req.body && typeof req.body === 'object' ? req.body : {};
     if (Object.hasOwn(open, b.op)) return res.status(200).json(await open[b.op](b, req, res));
-    const me = await who(req); if (!me) throw new Bad('signin', 401);
+    const me = await who(req, res); if (!me) throw new Bad('signin', 401);
     if (!Object.hasOwn(ops, b.op)) throw new Bad('op', 404);
     return res.status(200).json(await ops[b.op](me, b, res));
   } catch (e) {

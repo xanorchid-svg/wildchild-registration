@@ -220,3 +220,4 @@ nav a{min-width:0;font-size:12.5px}
 .av:has(img){box-shadow:0 0 0 2px var(--cream),0 0 0 4px var(--c,transparent)}
 .big .av{width:76px;height:76px;font-size:42px}.big .acts{padding-left:88px}.big .row{padding-top:16px}
 .chead{display:flex;align-items:center;gap:14px;margin-top:12px}.chead .av{width:64px;height:64px;font-size:36px}
+.whos button:disabled{opacity:.6}

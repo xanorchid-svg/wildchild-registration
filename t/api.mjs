@@ -36,4 +36,5 @@ const forged=mk(); ok((await forged('load',{date:d},{cookie:'wct=lili.1.1.999999
 // a saved copy from the previous version is swapped once, keeping people's own changes
 { const fs=await import('node:fs'), F='/tmp/wct-data/shared.json', j=JSON.parse(fs.readFileSync(F)); delete j.rulesV; j.rules=[0,2,4].flatMap(dow=>[['prep','salvi'],['assemble','crystal'],['lunch','salvi']].map(([role,staff])=>({from:'2026-12-18',dow,role,staff}))); j.rules.push({from:'2027-01-05',dow:1,role:'prep',staff:'flor'}); fs.writeFileSync(F,JSON.stringify(j));
   const q=(await L(x,'2027-01-04')).week.duties; ok(J(q['2027-01-04'])===J({snack:['crystal'],prep:['salvi'],lunch:['dunnia','alexandra']})&&q['2027-01-05'].prep[0]==='flor','migration'); }
+ok((await x('session')).j.me?.id==='alexandra','session kept'); 
 console.log(n-f+'/'+n+' passed');
