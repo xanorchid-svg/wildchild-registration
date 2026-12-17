@@ -3,7 +3,7 @@ import crypto from 'node:crypto';
 import { read, update } from '../lib/store.js';
 import { roster } from '../lib/roster.js';
 import { harmony } from '../lib/harmony.js';
-import { STAFF, MENU, WEEKS, NEW_PEOPLE, COLORS, colorOf, ROLES, DUTY_RULES } from '../lib/seed.js';
+import { STAFF, MENU, WEEKS, NEW_PEOPLE, COLORS, colorOf, photoOf, ROLES, DUTY_RULES, isOldRule } from '../lib/seed.js';
 
 class Bad extends Error { constructor(code, status = 400) { super(code); this.status = status; } }
 const COOKIE = 'wct', DAYS90 = 90 * 864e5;
@@ -45,17 +45,28 @@ async function checkPassword(b, req) {
 const staffSeed = () => structuredClone(STAFF);
 function withNew(d) {
   if (!d.merged) { for (const id of NEW_PEOPLE) { const p = STAFF.people.find((x) => x.id === id); if (!d.people.some((x) => x.id === id || norm(x.name) === norm(p.name))) d.people.push(structuredClone(p)); } d.merged = 1; }
+  if (d.merged < 2) { for (const id of NEW_PEOPLE) { const p = d.people.find((x) => x.id === id), n = STAFF.people.find((x) => x.id === id); if (p && /^Kitchen:/.test(p.role)) { p.role = n.role; p.roleEs = n.roleEs; } } d.merged = 2; }
   return d;
 }
 const getStaff = async () => withNew(await read('staff.json', staffSeed()));
 const editStaff = (fn) => update('staff.json', staffSeed(), (d) => fn(withNew(d)));
 // Everything that isn't tied to one week: added children, absences, menu and the notes board.
-const SHARED = { added: [], absences: [], menu: MENU, posts: [], rules: DUTY_RULES };
-const editShared = (fn) => update('shared.json', SHARED, fn);
+const SHARED = { added: [], absences: [], menu: MENU, posts: [], rules: DUTY_RULES, rulesV: 2 };
+function firstAbsences() { try { const j = JSON.parse(process.env.FIRST_ABSENCES || 'null'); return j && j.key && Array.isArray(j.list) ? j : null; } catch { return null; } }
+function withRules(s) {
+  if (s.rulesV !== 2) { const own = (s.rules || []).filter((r) => !isOldRule(r)); s.rules = [...DUTY_RULES, ...own]; s.rulesV = 2; }
+  // Days off given to us before teachers joined. Kept in an env var (the code is public) and added once.
+  const first = firstAbsences();
+  if (first && !(s.done || []).includes(first.key)) { s.absences.push(...first.list); s.done = [...(s.done || []), first.key]; }
+  return s;
+}
+const getShared = async () => withRules(await read('shared.json', SHARED));
+const editShared = (fn) => update('shared.json', SHARED, (s) => fn(withRules(s)));
+const ids = (v) => [...new Set([].concat(v || []).filter((x) => typeof x === 'string'))];
 const inbox = (id) => `inbox/${id}.json`;
 const pair = (a, b) => `messages/${[a, b].sort().join('__')}.json`;
 const person = (doc, id) => { const p = doc.people.find((x) => x.id === id); if (!p) throw new Bad('person'); return p; };
-const pub = (p) => ({ id: p.id, name: p.name, role: p.role, roleEs: p.roleEs || '', admin: p.admin, phone: p.phone, color: colorOf(p), joined: !!p.seen });
+const pub = (p) => ({ id: p.id, name: p.name, role: p.role, roleEs: p.roleEs || '', admin: p.admin, phone: p.phone, color: colorOf(p), photo: photoOf(p), joined: !!p.seen });
 
 async function who(req) {
   const m = (req.headers.cookie || '').match(/(?:^|;\s*)wct=([^;]+)/);
@@ -74,8 +85,8 @@ const weekSeed = (m) => ({ days: {}, duties: {}, marks: {}, ...structuredClone(W
 function dutiesOn(w, shared, staff, d) {
   const set = (w.duties || {})[d] || {}, out = {};
   for (const r of ROLES) {
-    const id = r in set ? set[r] : (shared.rules || DUTY_RULES).filter((x) => x.role === r && x.dow === dow(d) && x.from <= d).sort((a, b) => a.from.localeCompare(b.from)).at(-1)?.staff;
-    if (id && staff.people.some((p) => p.id === id)) out[r] = id;
+    const who = r in set ? set[r] : shared.rules.filter((x) => x.role === r && x.dow === dow(d) && x.from <= d).sort((a, b) => a.from.localeCompare(b.from)).at(-1)?.staff;
+    const l = ids(who).filter((id) => staff.people.some((p) => p.id === id)); if (l.length) out[r] = l;
   }
   return out;
 }
@@ -100,7 +111,7 @@ const open = {
 const ops = {
   async load(me, b) {
     const m = monday(date(b.date)), dates = [0, 1, 2, 3, 4].map((i) => add(m, i));
-    const [staff, kids, shared, week, box, sat] = await Promise.all([getStaff(), roster(), read('shared.json', SHARED), read(weekName(m), weekSeed(m)), read(inbox(me.id), { threads: {} }), harmony()]);
+    const [staff, kids, shared, week, box, sat] = await Promise.all([getStaff(), roster(), getShared(), read(weekName(m), weekSeed(m)), read(inbox(me.id), { threads: {} }), harmony()]);
     const menu = shared.menu, colors = COLORS, pays = me.admin || me.id === 'jennifer';
     return {
       me: pub(me), colors, monday: m, staff: staff.people.map(pub), roster: kids, added: shared.added, week: { ...week, duties: Object.fromEntries(dates.map((d) => [d, dutiesOn(week, shared, staff, d)])) },
@@ -164,14 +175,18 @@ const ops = {
     return {};
   },
   async duty(me, b) {
-    const d0 = school(b.date), m = monday(d0), id = b.staff ? await mustStaff(b.staff) : null;
+    const d0 = school(b.date), m = monday(d0);
     if (!ROLES.includes(b.meal)) throw new Bad('meal');
-    const [shared, staff] = await Promise.all([read('shared.json', SHARED), getStaff()]);
+    const [shared, staff] = await Promise.all([getShared(), getStaff()]);
+    const next = ids(b.staff), key = (l) => [...l].sort().join(); next.forEach((x) => person(staff, x));
+    let saved = next;
     await update(weekName(m), weekSeed(m), (w) => {
-      if ((b.was || null) !== (dutiesOn(w, shared, staff, d0)[b.meal] || null)) throw new Bad('taken', 409);
-      const d = (w.duties[d0] ||= {}); if (b.every) delete d[b.meal]; else d[b.meal] = id;
+      const now = dutiesOn(w, shared, staff, d0)[b.meal] || [];
+      // "I'll take it" only ever adds a name, so it can't undo someone else's change.
+      if (b.add) saved = ids([...now, ...next]); else if (key(ids(b.was)) !== key(now)) throw new Bad('taken', 409);
+      const d = (w.duties[d0] ||= {}); if (b.every) delete d[b.meal]; else d[b.meal] = saved;
     });
-    if (b.every) await editShared((s) => { const r = (s.rules ||= structuredClone(DUTY_RULES)), k = { from: d0, dow: dow(d0), role: b.meal }; s.rules = r.filter((x) => !(x.from === k.from && x.dow === k.dow && x.role === k.role)); s.rules.push({ ...k, staff: id }); });
+    if (b.every) await editShared((s) => { const r = s.rules, k = { from: d0, dow: dow(d0), role: b.meal }; s.rules = r.filter((x) => !(x.from === k.from && x.dow === k.dow && x.role === k.role)); s.rules.push({ ...k, staff: next }); });
     return {};
   },
   async menu(me, b) {

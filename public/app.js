@@ -59,15 +59,16 @@ const names = (ids) => { const l = ids.map((i) => P(i).name); return l.length < 
 const items = (d) => [...(((S.d.week.days || {})[d] || {}).items || [])].sort((a, b) => (a.from + (a.to || '99')).localeCompare(b.from + (b.to || '99')));
 const ttl = (i) => t(i.title, i.es || i.title), nte = (i) => t(i.note || i.noteEs, i.noteEs || i.note);
 const duty = (d) => (S.d.week.duties || {})[d] || {};
-const ROLES = ['snack', 'prep', 'assemble', 'lunch'];
-const MEAL = { snack: () => t('Snack', 'Merienda'), prep: () => t('Lunch prep', 'Preparar almuerzo'), assemble: () => t('Assemble lunch', 'Armar los platos'), lunch: () => t('Help with lunch', 'Ayudar en el almuerzo') };
+const ROLES = ['snack', 'prep', 'lunch'];
+const MEAL = { snack: () => t('Snack prep', 'Preparar merienda'), prep: () => t('Lunch prep', 'Preparar almuerzo'), lunch: () => t('With the kids at lunch', 'Con los niños en el almuerzo') };
 // Everyone has their own colour. The name is always written too, so nobody has to rely on colour alone.
 const pill = (id) => { const p = P(id); return `<span class="pill" style="--c:${p.color || '#5c5a4c'}">${esc(p.name)}</span>`; };
 const bar = (ids) => { const c = ids.map((i) => P(i).color || '#5c5a4c'); return c.length ? `style="--c:${c[0]};--bar:${c.length > 1 ? `linear-gradient(${c.map((x, i) => `${x} ${i * 100 / c.length}% ${(i + 1) * 100 / c.length}%`).join(',')})` : c[0]}"` : ''; };
 function gaps(d) {
   const g = [];
   items(d).forEach((i) => i.staff.forEach((s) => { if (isOut(s, d) && !(i.cover || {})[s]) g.push({ d, i, s }); }));
-  ROLES.forEach((m) => { const s = duty(d)[m]; if (s && isOut(s, d)) g.push({ d, m, s }); });
+  // A duty needs cover when everyone who has it is out.
+  ROLES.forEach((m) => { const l = duty(d)[m] || []; if (l.length && l.every((s) => isOut(s, d))) g.push({ d, m, s: l[0], all: l }); });
   return g;
 }
 
@@ -128,10 +129,10 @@ function food(d) { const m = S.d.menu[dow(d)]; return [['snack', t('Snack', 'Mer
 function duties(d) {
   const u = duty(d);
   return `<ul class="duties">${ROLES.map((k) => {
-    const s = u[k], out = s && isOut(s, d);
-    if (d < now()) return s ? `<li><span class="job">${MEAL[k]()}</span>${pill(s)}</li>` : '';
-    const take = `<button class="btn small" data-take="${k}" data-d="${d}">${t('I’ll take it', 'Yo lo hago')}</button>`;
-    return `<li><span class="job">${MEAL[k]()}</span><span class="doer">${s ? `${pill(s)}${out ? `<span class="al">${t('is out', 'no estará')}</span>${s !== S.me.id ? take : ''}` : ''}<button class="link" data-duty="${k}" data-d="${d}" aria-label="${esc(t('Change', 'Cambiar') + ' ' + MEAL[k]())}">${t('Change', 'Cambiar')}</button>` : `${take}<button class="link" data-duty="${k}" data-d="${d}" aria-label="${esc(t('Assign', 'Asignar') + ' ' + MEAL[k]())}">${t('Assign', 'Asignar')}</button>`}</span></li>`;
+    const l = u[k] || [], job = `<span class="job">${MEAL[k]()}</span>`, who = l.map((s) => pill(s) + (isOut(s, d) ? `<span class="al">${t('out', 'no estará')}</span>` : '')).join('');
+    if (d < now()) return l.length ? `<li>${job}<span class="doer">${who}</span></li>` : '';
+    const open = l.every((s) => isOut(s, d)) && !(l.length && l.includes(S.me.id));
+    return `<li>${job}<span class="doer">${who}${open ? `<button class="btn small" data-take="${k}" data-d="${d}">${t('I’ll take it', 'Yo lo hago')}</button>` : ''}<button class="link" data-duty="${k}" data-d="${d}" aria-label="${esc((l.length ? t('Change', 'Cambiar') : t('Assign', 'Asignar')) + ' ' + MEAL[k]())}">${l.length ? t('Change', 'Cambiar') : t('Assign', 'Asignar')}</button></span></li>`;
   }).join('')}</ul>`;
 }
 
@@ -143,9 +144,9 @@ function today() {
   <div class="hero"><div><h1>${cap(fmt(d, { weekday: 'long' }))}</h1><p class="mute">${d === now() ? '' : t('Next school day, ', 'Próximo día de clases, ')}${fmt(d, { month: 'long', day: 'numeric' })}</p>
   <p class="count"><b>${c.here}</b> ${t('of', 'de')} <b>${c.all}</b> ${t('children here', 'niños presentes')}${c.absent ? `, ${c.absent} ${t('absent', c.absent > 1 ? 'ausentes' : 'ausente')}` : ''}</p>
   <a class="btn main" href="#kids">${t('Take attendance', 'Pasar lista')}</a></div>${spiral(c.here, c.all)}</div>
-  ${g.length ? `<div class="alert"><h3>${t('Needs cover', 'Falta quien cubra')}</h3><ul>${g.map((x) => `<li><span>${esc(x.i ? `${hm(x.i.from)} ${ttl(x.i)}` : MEAL[x.m]())}<br><span class="mute">${esc(t(`${P(x.s).name} is out`, `${P(x.s).name} no estará`))}</span></span>${x.s === S.me.id ? '' : x.i ? `<button class="btn small" data-cover="${x.i.id}" data-for="${x.s}" data-d="${d}">${t('I’ll cover', 'Yo cubro')}</button>` : `<button class="btn small" data-take="${x.m}" data-d="${d}">${t('I’ll take it', 'Yo lo hago')}</button>`}</li>`).join('')}</ul></div>` : ''}
+  ${g.length ? `<div class="alert"><h3>${t('Needs cover', 'Falta quien cubra')}</h3><ul>${g.map((x) => `<li><span>${esc(x.i ? `${hm(x.i.from)} ${ttl(x.i)}` : MEAL[x.m]())}<br><span class="mute">${esc((x.all || []).length > 1 ? t(`${names(x.all)} are out`, `${names(x.all)} no estarán`) : t(`${P(x.s).name} is out`, `${P(x.s).name} no estará`))}</span></span>${(x.all || [x.s]).includes(S.me.id) ? '' : x.i ? `<button class="btn small" data-cover="${x.i.id}" data-for="${x.s}" data-d="${d}">${t('I’ll cover', 'Yo cubro')}</button>` : `<button class="btn small" data-take="${x.m}" data-d="${d}">${t('I’ll take it', 'Yo lo hago')}</button>`}</li>`).join('')}</ul></div>` : ''}
   <section><div class="head"><h2>${t('The day', 'El día')}</h2></div>${plan(d)}</section>
-  <section><div class="head"><h2>${t('Menu and duty', 'Menú y turnos')}</h2><a href="#menu">${t('See the week', 'Ver la semana')}</a></div>${food(d)}<div class="pills" style="margin-top:10px">${ROLES.filter((k) => duty(d)[k]).map((k) => `<span class="who1">${MEAL[k]()} ${pill(duty(d)[k])}</span>`).join('') || `<span class="mute">${t('No one is on kitchen duty yet.', 'Nadie tiene turno de cocina todavía.')}</span>`}</div></section>
+  <section><div class="head"><h2>${t('Menu and duty', 'Menú y turnos')}</h2><a href="#menu">${t('See the week', 'Ver la semana')}</a></div>${food(d)}<div class="pills" style="margin-top:10px">${ROLES.filter((k) => duty(d)[k]).map((k) => `<span class="who1">${MEAL[k]()} ${duty(d)[k].map(pill).join('')}</span>`).join('') || `<span class="mute">${t('No one is on kitchen duty yet.', 'Nadie tiene turno de cocina todavía.')}</span>`}</div></section>
   <section><div class="head"><h2>${t('Who’s out', 'Quién no estará')}</h2><button class="btn small" data-out>${t('I’ll be out', 'No estaré')}</button></div><p class="pills">${out.length ? out.map((p) => pill(p.id)).join('') : t('Everyone is in today.', 'Hoy están todos.')}</p></section>
   ${hs.length ? `<section><h2>${t('Saturday at Harmony', 'Sábado en Harmony')}</h2><p style="margin-top:8px">${hs.reduce((n, h) => n + h.spots, 0)} ${t('spots booked for', 'cupos reservados para el')} ${md(sat)}: ${esc(hs.map((h) => h.name).join(', '))}</p><button class="link" data-sat="${sat}">${t('See sign-ups', 'Ver inscripciones')}</button></section>` : ''}
   ${last.length ? `<section><div class="head"><h2>${t('Team notes', 'Notas del equipo')}</h2><a href="#messages/all">${t('See all', 'Ver todas')}</a></div>${last.map((p) => `<p style="white-space:pre-wrap">${esc(p.text)}</p><p class="mute">${esc(P(p.by).name)}, ${at(p.at)}</p>`).join('')}</section>` : ''}</main>`;
@@ -204,7 +205,7 @@ function menu() {
 }
 
 const unread = () => Object.values(S.d.threads).reduce((n, x) => n + (x.unread || 0), 0);
-const av = (p) => `<span class="av" style="background:${p.color}" aria-hidden="true">${esc(p.name[0] || '?')}</span>`;
+const av = (p) => `<span class="av" style="--c:${p.color};background:${p.color}" aria-hidden="true">${esc(p.name[0] || '?')}${p.photo ? `<img src="${esc(p.photo)}" alt="" loading="lazy">` : ''}</span>`;
 function messages(who) {
   if (who === 'all') return board();
   if (who) return chat(who);
@@ -214,7 +215,7 @@ function messages(who) {
 }
 function chat(id) {
   const p = P(id), l = S.chatWith === id ? S.chat : null;
-  return `<main><a href="#messages">${t('All messages', 'Todos los mensajes')}</a><h1 style="margin-top:10px">${esc(p.name)}</h1>${p.joined ? '' : `<p class="mute">${t('Hasn’t joined the site yet. They’ll see your messages once they do.', 'Aún no ha entrado al sitio. Verá tus mensajes cuando lo haga.')}</p>`}
+  return `<main><a href="#messages">${t('All messages', 'Todos los mensajes')}</a><div class="chead">${av(p)}<h1>${esc(p.name)}</h1></div>${p.joined ? '' : `<p class="mute">${t('Hasn’t joined the site yet. They’ll see your messages once they do.', 'Aún no ha entrado al sitio. Verá tus mensajes cuando lo haga.')}</p>`}
   <div class="chat" id="chat">${!l ? `<p class="mute">${t('Opening…', 'Abriendo…')}</p>` : l.length ? l.map((m) => `<div class="msg ${m.by === S.me.id ? 'me' : ''}">${esc(m.text)}<time>${at(m.at)}</time></div>`).join('') : `<p class="mute">${t(`Say hello to ${esc(p.name)}.`, `Saluda a ${esc(p.name)}.`)}</p>`}</div></main>
   <div class="send"><form data-form="dm" data-to="${esc(id)}"><textarea name="text" rows="1" maxlength="1500" aria-label="${t('Message', 'Mensaje')}" placeholder="${t('Message', 'Mensaje')} ${esc(p.name)}"></textarea><button class="btn main">${t('Send', 'Enviar')}</button></form></div>`;
 }
@@ -230,7 +231,7 @@ function team() {
   return `<main><h1>${t('Team', 'Equipo')}</h1>
   <section style="margin-top:20px"><div class="head"><h2>${t('Who’s out', 'Quién no estará')}</h2><button class="btn main" data-out>${t('I’ll be out', 'No estaré')}</button></div>${up.length ? `<ul class="list">${up.map((a) => `<li class="row"><span class="g1"><b>${esc(P(a.staff).name)}</b><span class="mute">${cap(fmt(a.from, { weekday: 'short' }))} ${md(a.from)}${a.to !== a.from ? ` – ${fmt(a.to, { weekday: 'short' })} ${md(a.to)}` : ''}${a.note ? '<br>' + esc(a.note) : ''}</span></span>${a.staff === S.me.id || S.me.admin ? `<button class="link" data-outcancel="${a.id}">${t('Cancel', 'Cancelar')}</button>` : ''}</li>`).join('')}</ul>` : `<p class="mute">${t('No one has planned days off.', 'Nadie tiene ausencias planeadas.')}</p>`}</section>
   ${rev.length ? `<section><h2>${t('Children added by teachers', 'Niños agregados por docentes')}</h2><p class="mute">${t('Check these against enrollment, then mark them done.', 'Compáralos con la inscripción y márcalos como listos.')}</p><ul class="list">${rev.map((a) => `<li class="row"><span class="g1"><b>${esc(a.name)}</b><span class="mute">${a.group ? grpName(a.group) + ', ' : ''}${md(a.from)}${a.to !== a.from ? ' – ' + md(a.to) : ''} (${a.wd.map((w) => DAYS()[w]).join(', ')})<br>${t('Added by', 'Agregado por')} ${esc(P(a.by).name)}${a.note ? '. ' + esc(a.note) : ''}</span></span><button class="btn small" data-okkid="${a.id}">${t('Done', 'Listo')}</button></li>`).join('')}</ul></section>` : ''}
-  <section><div class="head"><h2>${t('Teachers', 'Docentes')}</h2>${S.me.admin ? `<button class="btn small" data-staff="">${t('Add a teacher', 'Agregar docente')}</button>` : ''}</div><ul class="list">${[...S.d.staff].sort(byName).map((p) => `<li><div class="row">${av(p)}<span class="g1"><b>${esc(p.name)}${p.id === S.me.id ? ` <span class="tag">${t('You', 'Tú')}</span>` : ''}</b><span class="mute">${esc(t(p.role, p.roleEs || p.role))}${S.me.admin && !p.joined ? `<br>${t('Hasn’t signed in yet', 'Aún no ha entrado')}` : ''}</span></span></div>
+  <section><div class="head"><h2>${t('Teachers', 'Docentes')}</h2>${S.me.admin ? `<button class="btn small" data-staff="">${t('Add a teacher', 'Agregar docente')}</button>` : ''}</div><ul class="list big">${[...S.d.staff].sort(byName).map((p) => `<li><div class="row">${av(p)}<span class="g1"><b>${esc(p.name)}${p.id === S.me.id ? ` <span class="tag">${t('You', 'Tú')}</span>` : ''}</b><span class="mute">${esc(t(p.role, p.roleEs || p.role))}${S.me.admin && !p.joined ? `<br>${t('Hasn’t signed in yet', 'Aún no ha entrado')}` : ''}</span></span></div>
   <div class="acts">${p.id !== S.me.id ? `<a class="btn small" style="text-decoration:none" href="#messages/${esc(p.id)}">${t('Message', 'Mensaje')}</a>` : ''}${p.phone && p.id !== S.me.id ? `<a class="btn small" style="text-decoration:none" target="_blank" rel="noopener" href="https://wa.me/${p.phone.slice(1)}">WhatsApp</a>` : ''}${S.me.admin ? `<button class="btn small" data-staff="${p.id}">${t('Edit', 'Editar')}</button>` : ''}</div></li>`).join('')}</ul></section>
   ${S.me.admin ? `<section><h2>${t('Sign-in', 'Acceso')}</h2><p style="margin-top:6px">${t('Everyone uses the same password, then taps their own name.', 'Todos usan la misma contraseña y luego tocan su nombre.')}</p><div class="foot" style="margin-top:12px"><button class="btn" data-share>${t('Share the site', 'Compartir el sitio')}</button><button class="btn" data-pw>${t('Change password', 'Cambiar contraseña')}</button></div></section>` : ''}
   <section><h2>${t('Your details', 'Tus datos')}</h2><form data-form="phone"><label>${t('WhatsApp number', 'Número de WhatsApp')} <span class="hint">${t('optional, the team can see it', 'opcional, el equipo lo ve')}</span><input name="phone" type="tel" autocomplete="tel" value="${esc(S.me.phone)}" placeholder="+506 8888 8888"></label><p class="err"></p><div class="foot"><button class="btn">${t('Save number', 'Guardar número')}</button><button type="button" class="btn" data-logout>${t('Sign out', 'Cerrar sesión')}</button></div></form></section></main>`;
@@ -314,9 +315,9 @@ function menuForm(d) {
 }
 const everyDay = (d) => { const w = fmt(d, { weekday: 'long' }); return t(`Every ${w} from now on`, `Todos los ${w} desde ahora`); };
 function dutyForm(m, d) {
-  const was = duty(d)[m] || '';
-  ask(MEAL[m](), `<p class="mute">${long(d)}</p><label>${t('Who’s on duty', 'Quién tiene el turno')}<select name="staff">${opt('', t('Nobody yet', 'Nadie todavía'), !was)}${[...S.d.staff].sort(byName).map((p) => opt(p.id, p.name + (isOut(p.id, d) ? t(' (out)', ' (no estará)') : ''), p.id === was)).join('')}</select></label><fieldset><label class="ck"><input type="radio" name="every" value="" checked>${t('Only ', 'Solo el ')}${md(d)}</label><label class="ck"><input type="radio" name="every" value="1">${everyDay(d)}</label></fieldset>`,
-  async (f) => { await api('duty', { date: d, meal: m, staff: f.get('staff') || null, was, every: !!f.get('every') }); return t('Duty saved.', 'Turno guardado.'); });
+  const was = duty(d)[m] || [];
+  ask(MEAL[m](), `<p class="mute">${long(d)}</p><fieldset><legend>${t('Who’s on duty', 'Quién tiene el turno')}</legend><div class="cks">${[...S.d.staff].sort(byName).map((p) => `<label class="ck"><input type="checkbox" name="staff" value="${p.id}" ${was.includes(p.id) ? 'checked' : ''}>${esc(p.name)}${isOut(p.id, d) ? ` <span class="al">${t('out', 'no estará')}</span>` : ''}</label>`).join('')}</div></fieldset><fieldset><label class="ck"><input type="radio" name="every" value="" checked>${t('Only ', 'Solo el ')}${md(d)}</label><label class="ck"><input type="radio" name="every" value="1">${everyDay(d)}</label></fieldset>`,
+  async (f) => { await api('duty', { date: d, meal: m, staff: f.getAll('staff'), was, every: !!f.get('every') }); return t('Duty saved.', 'Turno guardado.'); });
 }
 function staffForm(id) {
   const p = id ? P(id) : { name: '', role: '', admin: false };
@@ -363,7 +364,7 @@ document.addEventListener('click', async (e) => {
   if (x.outcancel) return sure(t('Cancel this time off?', '¿Cancelar esta ausencia?'), t('Yes, cancel it', 'Sí, cancelar'), () => api('outCancel', { id: x.outcancel }).then(() => t('Time off cancelled.', 'Ausencia cancelada.')));
   if (x.cover) return act('cover', { date: x.d, id: x.cover, for: x.for, staff: S.me.id }, t('Thank you. The team can see you’re covering.', 'Gracias. El equipo ya ve que cubres.'));
   if (x.uncover) return act('cover', { date: x.d, id: x.uncover, for: x.for, staff: null });
-  if (x.take) return act('duty', { date: x.d, meal: x.take, staff: S.me.id, was: duty(x.d)[x.take] || null }, t('You’re on duty.', 'El turno es tuyo.'));
+  if (x.take) return act('duty', { date: x.d, meal: x.take, staff: [S.me.id], add: true }, t('You’re on duty.', 'El turno es tuyo.'));
   if (x.duty) return dutyForm(x.duty, x.d);
   if (x.menu) return menuForm(x.menu);
   if (x.rmitem) return sure(t('Remove this class from the schedule?', '¿Quitar esta clase del horario?'), t('Remove', 'Quitar'), () => api('removeItem', { date: x.d, id: x.rmitem }).then(() => t('Removed.', 'Quitado.')));

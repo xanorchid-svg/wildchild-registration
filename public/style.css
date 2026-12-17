@@ -215,3 +215,8 @@ nav a{min-width:0;font-size:12.5px}
 .whos button{min-height:52px;border:2px solid #F7F3EA;border-radius:26px;background:var(--c);color:#fff;font-weight:500;font-size:18px}
 .duties:empty{display:none}
 @media(min-width:1060px){.mdays .col .duties li{min-height:88px}}
+.who1{flex-wrap:wrap;margin-bottom:4px}
+.av{position:relative;overflow:hidden}.av img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.av:has(img){box-shadow:0 0 0 2px var(--cream),0 0 0 4px var(--c,transparent)}
+.big .av{width:76px;height:76px;font-size:42px}.big .acts{padding-left:88px}.big .row{padding-top:16px}
+.chead{display:flex;align-items:center;gap:14px;margin-top:12px}.chead .av{width:64px;height:64px;font-size:36px}
