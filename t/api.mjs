@@ -15,6 +15,7 @@ ok((await k('addKid',{name:'New Kid',group:'6–9',from:d,to:d,wd:[3],parent:'A'
 await k('out',{from:d,to:'2026-12-18',staff:'lili'}); D=await L(x); ok(D.absences.at(-1).staff==='karen'&&!D.absences.some(a=>a.staff==='lili'),'cannot set others out'); ok(D.absences.filter(a=>a.id==='o-a').length===1,'first absences once'); await x('outCancel',{id:'o-a'}); ok(!(await L(x)).absences.some(a=>a.id==='o-a'),'stays cancelled');
 const it=D.week.days[d].items.find(i=>i.title==='Storytime'); ok((await x('cover',{date:d,id:it.id,for:'karen',staff:'alexandra'})).s===200,'cover');
 const dn=await who('ben'); ok((await dn('cover',{date:d,id:it.id,for:'karen',staff:'ben'})).j.error==='taken','cover taken');
+{ const ln=async(i)=>(await L(x)).roster.kids.find(q=>q.id===i).lunch; ok(await ln('1')===false,'lunch fix'); ok(await ln('3')===true,'others same'); await k('lunch',{id:'3',lunch:false}); await k('lunch',{id:'1',lunch:true}); ok(await ln('3')===false&&await ln('1')===true,'lunch by hand'); ok((await k('lunch',{id:'__proto__',lunch:true})).s===400,'lunch id'); }
 const J=JSON.stringify, W=(await L(x)).week.duties, N=(await L(x,'2026-12-21')).week.duties;
 for (const z of ['2026-12-18','2026-12-21','2026-12-23','2026-12-25']) { const u=W[z]||N[z]; ok(J(u)===J({snack:['crystal'],prep:['salvi'],lunch:['dunnia','alexandra']}),'MWF '+z+J(u)); }
 for (const z of [d,'2026-12-22','2026-12-24']) { const u=W[z]||N[z]; ok(J(u)===J({lunch:['dunnia']}),'TT '+z+J(u)); }

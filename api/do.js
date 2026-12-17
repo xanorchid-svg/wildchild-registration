@@ -1,7 +1,7 @@
 // One endpoint for the whole site: POST { op, ... }. Every op except session / login / join needs a signed-in teacher.
 import crypto from 'node:crypto';
 import { read, update } from '../lib/store.js';
-import { roster } from '../lib/roster.js';
+import { roster, lunchFix } from '../lib/roster.js';
 import { harmony } from '../lib/harmony.js';
 import { STAFF, MENU, WEEKS, NEW_PEOPLE, COLORS, colorOf, photoOf, ROLES, DUTY_RULES, isOldRule } from '../lib/seed.js';
 
@@ -62,6 +62,8 @@ function withRules(s) {
 }
 const getShared = async () => withRules(await read('shared.json', SHARED));
 const editShared = (fn) => update('shared.json', SHARED, (s) => fn(withRules(s)));
+// Lunch set by hand on this site wins; then the corrections in LUNCH_FIXES (by name); then the registration form.
+const withLunch = (l, shared) => l.map((k) => { const h = (shared.lunch || {})[k.id], f = lunchFix(k.name); return h !== undefined ? { ...k, lunch: h } : f !== undefined ? { ...k, lunch: f } : k; });
 const ids = (v) => [...new Set([].concat(v || []).filter((x) => typeof x === 'string'))];
 const inbox = (id) => `inbox/${id}.json`;
 const pair = (a, b) => `messages/${[a, b].sort().join('__')}.json`;
@@ -114,7 +116,7 @@ const ops = {
     const [staff, kids, shared, week, box, sat] = await Promise.all([getStaff(), roster(), getShared(), read(weekName(m), weekSeed(m)), read(inbox(me.id), { threads: {} }), harmony()]);
     const menu = shared.menu, colors = COLORS, pays = me.admin || me.id === 'jennifer';
     return {
-      me: pub(me), colors, monday: m, staff: staff.people.map(pub), roster: kids, added: shared.added, week: { ...week, duties: Object.fromEntries(dates.map((d) => [d, dutiesOn(week, shared, staff, d)])) },
+      me: pub(me), colors, monday: m, staff: staff.people.map(pub), roster: { ...kids, kids: withLunch(kids.kids, shared) }, added: withLunch(shared.added, shared), week: { ...week, duties: Object.fromEntries(dates.map((d) => [d, dutiesOn(week, shared, staff, d)])) },
       menu: dates.map((d, i) => ({ ...menu.usual[i], ...((menu.weeks[m] || {})[i] || {}), special: !!(menu.weeks[m] || {})[i] })),
       absences: shared.absences.filter((a) => a.to >= add(m, -7)), posts: shared.posts, threads: box.threads,
       harmony: { updated: sat.updated, live: sat.live, list: sat.list.filter((x) => x.date >= m).map(({ paid, ...x }) => (pays ? { ...x, paid } : x)) },
@@ -139,6 +141,7 @@ const ops = {
     await editShared((d) => { d.added.push(k); });
     return { kid: k };
   },
+  async lunch(me, b) { const id = S(b.id, 80); if (!/^[\w-]{1,80}$/.test(id) || id === '__proto__' || id === 'constructor' || typeof b.lunch !== 'boolean') throw new Bad('kid'); await editShared((d) => { (d.lunch ||= {})[id] = b.lunch; }); return {}; },
   async removeKid(me, b) { await editShared((d) => { const k = d.added.find((x) => x.id === b.id); if (!k) return; if (!me.admin && k.by !== me.id) throw new Bad('admin', 403); d.added = d.added.filter((x) => x !== k); }); return {}; },
   async okKid(me, b) { needAdmin(me); await editShared((d) => { const k = d.added.find((x) => x.id === b.id); if (k) k.ok = true; }); return {}; },
 
