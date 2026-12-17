@@ -20,13 +20,12 @@ const DAYS = () => t(['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'], ['Lun', 'Mar', 
 const norm = (s) => String(s).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
 
 const schoolDay = () => { const d = now(); return dow(d) > 4 ? add(monday(d), 7) : d; };
-const S = { me: null, d: null, date: schoolDay(), kidsView: 'day', chat: null, chatWith: null, code: null };
+const S = { me: null, d: null, date: schoolDay(), kidsView: 'day', chat: null, chatWith: null, people: null, pass: '' };
 
 const ERR = {
-  wrong: ['That name and PIN don’t match. Check both and try again.', 'El nombre y el PIN no coinciden. Revísalos e inténtalo de nuevo.'],
-  locked: ['Too many tries. Wait 15 minutes, or ask Lili or Alexandra for a new link.', 'Demasiados intentos. Espera 15 minutos o pide un enlace nuevo a Lili o Alexandra.'],
-  invite: ['This link has been used or has expired. Ask Lili or Alexandra for a new one.', 'Este enlace ya se usó o venció. Pide uno nuevo a Lili o Alexandra.'],
-  pin: ['Choose 6 numbers that aren’t all the same or in a row.', 'Elige 6 números que no sean todos iguales ni seguidos.'],
+  wrong: ['That password isn’t right. Check capital letters and try again.', 'Esa contraseña no es correcta. Revisa las mayúsculas e inténtalo de nuevo.'],
+  wrongnow: ['The current password isn’t right.', 'La contraseña actual no es correcta.'], short: ['Use at least 8 characters.', 'Usa al menos 8 caracteres.'],
+  locked: ['Too many tries. Wait 15 minutes and try again.', 'Demasiados intentos. Espera 15 minutos e inténtalo de nuevo.'],
   taken: ['Someone else just changed this. Here’s the latest.', 'Alguien más acaba de cambiar esto. Aquí está lo más reciente.'],
   gone: ['This was just removed by someone else.', 'Alguien más acaba de quitar esto.'],
   notempty: ['This week already has a schedule.', 'Esta semana ya tiene horario.'],
@@ -60,11 +59,15 @@ const names = (ids) => { const l = ids.map((i) => P(i).name); return l.length < 
 const items = (d) => [...(((S.d.week.days || {})[d] || {}).items || [])].sort((a, b) => (a.from + (a.to || '99')).localeCompare(b.from + (b.to || '99')));
 const ttl = (i) => t(i.title, i.es || i.title), nte = (i) => t(i.note || i.noteEs, i.noteEs || i.note);
 const duty = (d) => (S.d.week.duties || {})[d] || {};
-const MEAL = { snack: () => t('Snack', 'Merienda'), lunch: () => t('Lunch', 'Almuerzo') };
+const ROLES = ['snack', 'prep', 'assemble', 'lunch'];
+const MEAL = { snack: () => t('Snack', 'Merienda'), prep: () => t('Lunch prep', 'Preparar almuerzo'), assemble: () => t('Assemble lunch', 'Armar los platos'), lunch: () => t('Help with lunch', 'Ayudar en el almuerzo') };
+// Everyone has their own colour. The name is always written too, so nobody has to rely on colour alone.
+const pill = (id) => { const p = P(id); return `<span class="pill" style="--c:${p.color || '#5c5a4c'}">${esc(p.name)}</span>`; };
+const bar = (ids) => { const c = ids.map((i) => P(i).color || '#5c5a4c'); return c.length ? `style="--c:${c[0]};--bar:${c.length > 1 ? `linear-gradient(${c.map((x, i) => `${x} ${i * 100 / c.length}% ${(i + 1) * 100 / c.length}%`).join(',')})` : c[0]}"` : ''; };
 function gaps(d) {
   const g = [];
   items(d).forEach((i) => i.staff.forEach((s) => { if (isOut(s, d) && !(i.cover || {})[s]) g.push({ d, i, s }); }));
-  ['snack', 'lunch'].forEach((m) => { const s = duty(d)[m]; if (s && isOut(s, d)) g.push({ d, m, s }); });
+  ROLES.forEach((m) => { const s = duty(d)[m]; if (s && isOut(s, d)) g.push({ d, m, s }); });
   return g;
 }
 
@@ -118,12 +121,18 @@ function plan(d) {
   const l = items(d), th = ((S.d.week.days || {})[d] || {}).theme;
   return `${th ? `<p class="theme">${esc(th)}</p>` : ''}${l.length ? `<ul class="plan">${l.map((i) => {
     const mine = i.staff.includes(S.me.id) || Object.values(i.cover || {}).includes(S.me.id);
-    return `<li class="${mine ? 'mine' : ''}"><time>${hm(i.from)}${i.to ? '–' + hm(i.to) : ''}</time><div><button class="edit" data-item="${i.id}" data-d="${d}" aria-label="${esc(t('Edit', 'Editar') + ' ' + ttl(i))}">${esc(ttl(i))}</button>${i.staff.length ? `<div class="who">${esc(names(i.staff))}</div>` : ''}${nte(i) ? `<div class="mute">${esc(nte(i))}</div>` : ''}${coverLine(i, d)}</div></li>`;
+    return `<li class="${i.staff.length ? 'col1' : ''}" ${bar(i.staff)}><time>${hm(i.from)}${i.to ? '–' + hm(i.to) : ''}</time><div><button class="edit" data-item="${i.id}" data-d="${d}" aria-label="${esc(t('Edit', 'Editar') + ' ' + ttl(i))}">${esc(ttl(i))}</button>${i.staff.length ? `<div class="pills">${i.staff.map(pill).join('')}${mine ? `<span class="tag">${t('You', 'Tú')}</span>` : ''}</div>` : ''}${nte(i) ? `<div class="mute">${esc(nte(i))}</div>` : ''}${coverLine(i, d)}</div></li>`;
   }).join('')}</ul>` : `<p class="mute">${t('Nothing planned yet.', 'Aún no hay nada planeado.')}</p>`}`;
 }
-function meals(d) {
-  const m = S.d.menu[dow(d)], u = duty(d);
-  return ['snack', 'lunch'].map((k) => { const s = u[k], out = s && isOut(s, d); return `<div class="meal"><b>${MEAL[k]()}</b><span>${esc(t(m[k], m[k + 'Es'] || m[k]))}</span><div class="duty">${s ? `<span class="${out ? 'open' : ''}">${esc(out ? t(`${P(s).name} is out, needs someone`, `${P(s).name} no estará, falta alguien`) : t(`Duty: ${P(s).name}`, `Turno: ${P(s).name}`))}</span>${out && s !== S.me.id ? `<button class="btn small" data-take="${k}" data-d="${d}">${t('I’ll take it', 'Yo lo hago')}</button>` : ''}<button class="link" data-duty="${k}" data-d="${d}">${t('Change', 'Cambiar')}</button>` : `<button class="btn small" data-take="${k}" data-d="${d}">${t('I’ll take it', 'Yo lo hago')}</button><button class="link" data-duty="${k}" data-d="${d}">${t('Assign', 'Asignar')}</button>`}</div></div>`; }).join('');
+function food(d) { const m = S.d.menu[dow(d)]; return [['snack', t('Snack', 'Merienda')], ['lunch', t('Lunch', 'Almuerzo')]].map(([k, l]) => `<p class="food"><b>${l}</b> ${esc(t(m[k], m[k + 'Es'] || m[k]))}</p>`).join(''); }
+function duties(d) {
+  const u = duty(d);
+  return `<ul class="duties">${ROLES.map((k) => {
+    const s = u[k], out = s && isOut(s, d);
+    if (d < now()) return s ? `<li><span class="job">${MEAL[k]()}</span>${pill(s)}</li>` : '';
+    const take = `<button class="btn small" data-take="${k}" data-d="${d}">${t('I’ll take it', 'Yo lo hago')}</button>`;
+    return `<li><span class="job">${MEAL[k]()}</span><span class="doer">${s ? `${pill(s)}${out ? `<span class="al">${t('is out', 'no estará')}</span>${s !== S.me.id ? take : ''}` : ''}<button class="link" data-duty="${k}" data-d="${d}" aria-label="${esc(t('Change', 'Cambiar') + ' ' + MEAL[k]())}">${t('Change', 'Cambiar')}</button>` : `${take}<button class="link" data-duty="${k}" data-d="${d}" aria-label="${esc(t('Assign', 'Asignar') + ' ' + MEAL[k]())}">${t('Assign', 'Asignar')}</button>`}</span></li>`;
+  }).join('')}</ul>`;
 }
 
 // ---------- pages
@@ -134,10 +143,10 @@ function today() {
   <div class="hero"><div><h1>${cap(fmt(d, { weekday: 'long' }))}</h1><p class="mute">${d === now() ? '' : t('Next school day, ', 'Próximo día de clases, ')}${fmt(d, { month: 'long', day: 'numeric' })}</p>
   <p class="count"><b>${c.here}</b> ${t('of', 'de')} <b>${c.all}</b> ${t('children here', 'niños presentes')}${c.absent ? `, ${c.absent} ${t('absent', c.absent > 1 ? 'ausentes' : 'ausente')}` : ''}</p>
   <a class="btn main" href="#kids">${t('Take attendance', 'Pasar lista')}</a></div>${spiral(c.here, c.all)}</div>
-  ${g.length ? `<div class="alert"><h3>${t('Needs cover', 'Falta quien cubra')}</h3><ul>${g.map((x) => `<li><span>${esc(x.i ? `${hm(x.i.from)} ${ttl(x.i)}` : t(`${MEAL[x.m]()} duty`, `Turno de ${MEAL[x.m]().toLowerCase()}`))}<br><span class="mute">${esc(t(`${P(x.s).name} is out`, `${P(x.s).name} no estará`))}</span></span>${x.s === S.me.id ? '' : x.i ? `<button class="btn small" data-cover="${x.i.id}" data-for="${x.s}" data-d="${d}">${t('I’ll cover', 'Yo cubro')}</button>` : `<button class="btn small" data-take="${x.m}" data-d="${d}">${t('I’ll take it', 'Yo lo hago')}</button>`}</li>`).join('')}</ul></div>` : ''}
+  ${g.length ? `<div class="alert"><h3>${t('Needs cover', 'Falta quien cubra')}</h3><ul>${g.map((x) => `<li><span>${esc(x.i ? `${hm(x.i.from)} ${ttl(x.i)}` : MEAL[x.m]())}<br><span class="mute">${esc(t(`${P(x.s).name} is out`, `${P(x.s).name} no estará`))}</span></span>${x.s === S.me.id ? '' : x.i ? `<button class="btn small" data-cover="${x.i.id}" data-for="${x.s}" data-d="${d}">${t('I’ll cover', 'Yo cubro')}</button>` : `<button class="btn small" data-take="${x.m}" data-d="${d}">${t('I’ll take it', 'Yo lo hago')}</button>`}</li>`).join('')}</ul></div>` : ''}
   <section><div class="head"><h2>${t('The day', 'El día')}</h2></div>${plan(d)}</section>
-  <section><div class="head"><h2>${t('Menu and duty', 'Menú y turnos')}</h2><button class="link" data-menu="${d}">${t('Edit menu', 'Editar menú')}</button></div>${meals(d)}</section>
-  <section><div class="head"><h2>${t('Who’s out', 'Quién no estará')}</h2><button class="btn small" data-out>${t('I’ll be out', 'No estaré')}</button></div><p>${out.length ? esc(names(out.map((p) => p.id))) : t('Everyone is in today.', 'Hoy están todos.')}</p></section>
+  <section><div class="head"><h2>${t('Menu and duty', 'Menú y turnos')}</h2><a href="#menu">${t('See the week', 'Ver la semana')}</a></div>${food(d)}<div class="pills" style="margin-top:10px">${ROLES.filter((k) => duty(d)[k]).map((k) => `<span class="who1">${MEAL[k]()} ${pill(duty(d)[k])}</span>`).join('') || `<span class="mute">${t('No one is on kitchen duty yet.', 'Nadie tiene turno de cocina todavía.')}</span>`}</div></section>
+  <section><div class="head"><h2>${t('Who’s out', 'Quién no estará')}</h2><button class="btn small" data-out>${t('I’ll be out', 'No estaré')}</button></div><p class="pills">${out.length ? out.map((p) => pill(p.id)).join('') : t('Everyone is in today.', 'Hoy están todos.')}</p></section>
   ${hs.length ? `<section><h2>${t('Saturday at Harmony', 'Sábado en Harmony')}</h2><p style="margin-top:8px">${hs.reduce((n, h) => n + h.spots, 0)} ${t('spots booked for', 'cupos reservados para el')} ${md(sat)}: ${esc(hs.map((h) => h.name).join(', '))}</p><button class="link" data-sat="${sat}">${t('See sign-ups', 'Ver inscripciones')}</button></section>` : ''}
   ${last.length ? `<section><div class="head"><h2>${t('Team notes', 'Notas del equipo')}</h2><a href="#messages/all">${t('See all', 'Ver todas')}</a></div>${last.map((p) => `<p style="white-space:pre-wrap">${esc(p.text)}</p><p class="mute">${esc(P(p.by).name)}, ${at(p.at)}</p>`).join('')}</section>` : ''}</main>`;
 }
@@ -185,13 +194,17 @@ function week() {
   ${empty ? `<p class="note">${t('This week has no schedule yet.', 'Esta semana aún no tiene horario.')} ${longDay ? t('Hours are 9:00 to 2:30 this week, so check the times after copying.', 'Esta semana el horario es de 9:00 a 2:30, revisa las horas después de copiar.') : ''}<br><button class="btn small" style="margin-top:8px" data-copyweek="${m}">${t('Copy the last schedule', 'Copiar el último horario')}</button></p>` : ''}
   <div class="cols">${show.map((d) => { const out = outOn(d); return `<div class="col"><div class="phone-hide"><h2>${cap(fmt(d, { weekday: 'long' }))}</h2><p class="mute">${md(d)}${d === now() ? t(', today', ', hoy') : ''}</p></div>
   ${out.length ? `<p class="note bad">${t('Out: ', 'No estarán: ')}${esc(names(out.map((p) => p.id)))}</p>` : ''}
-  <div style="margin-top:14px">${plan(d)}</div><button class="link" data-item="" data-d="${d}">${t('Add to schedule', 'Agregar al horario')}</button>
-  <div style="margin-top:22px"><h2>${t('Menu and duty', 'Menú y turnos')}</h2>${meals(d)}<button class="link" data-menu="${d}">${t('Edit menu', 'Editar menú')}</button></div></div>`; }).join('')}</div>
+  <div style="margin-top:14px">${plan(d)}</div><button class="link" data-item="" data-d="${d}">${t('Add to schedule', 'Agregar al horario')}</button></div>`; }).join('')}</div>
   ${S.d.week.edited ? `<p class="mute" style="margin-top:22px">${t('Schedule last changed by', 'Último cambio por')} ${esc(P(S.d.week.edited.by).name)}, ${at(S.d.week.edited.at)}</p>` : ''}</main>`;
 }
 
+function menu() {
+  const m = monday(S.date);
+  return `<main class="wide"><h1>${t('Menu and duty', 'Menú y turnos')}</h1>${weekNav()}<div class="cols mdays">${[0, 1, 2, 3, 4].map((i) => add(m, i)).map((d) => `<div class="col ${d === now() ? 'now' : ''}"><div class="head"><h2>${cap(fmt(d, { weekday: 'long' }))}</h2><span class="mute">${md(d)}${d === now() ? `<span class="tag">${t('Today', 'Hoy')}</span>` : ''}</span></div>${food(d)}<button class="link" data-menu="${d}">${t('Edit menu', 'Editar menú')}</button>${duties(d)}</div>`).join('')}</div></main>`;
+}
+
 const unread = () => Object.values(S.d.threads).reduce((n, x) => n + (x.unread || 0), 0);
-const av = (p) => `<span class="av" aria-hidden="true">${esc(p.name[0] || '?')}</span>`;
+const av = (p) => `<span class="av" style="background:${p.color}" aria-hidden="true">${esc(p.name[0] || '?')}</span>`;
 function messages(who) {
   if (who === 'all') return board();
   if (who) return chat(who);
@@ -202,7 +215,7 @@ function messages(who) {
 function chat(id) {
   const p = P(id), l = S.chatWith === id ? S.chat : null;
   return `<main><a href="#messages">${t('All messages', 'Todos los mensajes')}</a><h1 style="margin-top:10px">${esc(p.name)}</h1>${p.joined ? '' : `<p class="mute">${t('Hasn’t joined the site yet. They’ll see your messages once they do.', 'Aún no ha entrado al sitio. Verá tus mensajes cuando lo haga.')}</p>`}
-  <div class="chat" id="chat">${!l ? `<p class="mute">${t('Opening…', 'Abriendo…')}</p>` : l.length ? l.map((m) => `<div class="msg ${m.by === S.me.id ? 'me' : ''}">${esc(m.text)}<time>${at(m.at)}</time></div>`).join('') : `<p class="mute">${t(`Say hello. Only you and ${esc(p.name)} see this chat on the site.`, `Saluda. Solo tú y ${esc(p.name)} ven este chat en el sitio.`)}</p>`}</div></main>
+  <div class="chat" id="chat">${!l ? `<p class="mute">${t('Opening…', 'Abriendo…')}</p>` : l.length ? l.map((m) => `<div class="msg ${m.by === S.me.id ? 'me' : ''}">${esc(m.text)}<time>${at(m.at)}</time></div>`).join('') : `<p class="mute">${t(`Say hello to ${esc(p.name)}.`, `Saluda a ${esc(p.name)}.`)}</p>`}</div></main>
   <div class="send"><form data-form="dm" data-to="${esc(id)}"><textarea name="text" rows="1" maxlength="1500" aria-label="${t('Message', 'Mensaje')}" placeholder="${t('Message', 'Mensaje')} ${esc(p.name)}"></textarea><button class="btn main">${t('Send', 'Enviar')}</button></form></div>`;
 }
 function board() {
@@ -217,33 +230,33 @@ function team() {
   return `<main><h1>${t('Team', 'Equipo')}</h1>
   <section style="margin-top:20px"><div class="head"><h2>${t('Who’s out', 'Quién no estará')}</h2><button class="btn main" data-out>${t('I’ll be out', 'No estaré')}</button></div>${up.length ? `<ul class="list">${up.map((a) => `<li class="row"><span class="g1"><b>${esc(P(a.staff).name)}</b><span class="mute">${cap(fmt(a.from, { weekday: 'short' }))} ${md(a.from)}${a.to !== a.from ? ` – ${fmt(a.to, { weekday: 'short' })} ${md(a.to)}` : ''}${a.note ? '<br>' + esc(a.note) : ''}</span></span>${a.staff === S.me.id || S.me.admin ? `<button class="link" data-outcancel="${a.id}">${t('Cancel', 'Cancelar')}</button>` : ''}</li>`).join('')}</ul>` : `<p class="mute">${t('No one has planned days off.', 'Nadie tiene ausencias planeadas.')}</p>`}</section>
   ${rev.length ? `<section><h2>${t('Children added by teachers', 'Niños agregados por docentes')}</h2><p class="mute">${t('Check these against enrollment, then mark them done.', 'Compáralos con la inscripción y márcalos como listos.')}</p><ul class="list">${rev.map((a) => `<li class="row"><span class="g1"><b>${esc(a.name)}</b><span class="mute">${a.group ? grpName(a.group) + ', ' : ''}${md(a.from)}${a.to !== a.from ? ' – ' + md(a.to) : ''} (${a.wd.map((w) => DAYS()[w]).join(', ')})<br>${t('Added by', 'Agregado por')} ${esc(P(a.by).name)}${a.note ? '. ' + esc(a.note) : ''}</span></span><button class="btn small" data-okkid="${a.id}">${t('Done', 'Listo')}</button></li>`).join('')}</ul></section>` : ''}
-  <section><div class="head"><h2>${t('Teachers', 'Docentes')}</h2>${S.me.admin ? `<button class="btn small" data-staff="">${t('Add a teacher', 'Agregar docente')}</button>` : ''}</div><ul class="list">${[...S.d.staff].sort(byName).map((p) => `<li><div class="row">${av(p)}<span class="g1"><b>${esc(p.name)}${p.id === S.me.id ? ` <span class="tag">${t('You', 'Tú')}</span>` : ''}</b><span class="mute">${esc(t(p.role, p.roleEs || p.role))}${S.me.admin && !p.joined ? `<br>${p.invited ? t('Link sent, not joined yet', 'Enlace creado, aún no entra') : t('Not invited yet', 'Sin invitar')}` : ''}</span></span></div>
-  <div class="acts">${p.id !== S.me.id ? `<a class="btn small" style="text-decoration:none" href="#messages/${esc(p.id)}">${t('Message', 'Mensaje')}</a>` : ''}${p.phone && p.id !== S.me.id ? `<a class="btn small" style="text-decoration:none" target="_blank" rel="noopener" href="https://wa.me/${p.phone.slice(1)}">WhatsApp</a>` : ''}${S.me.admin ? `${p.id !== S.me.id ? `<button class="btn small" data-invite="${p.id}">${p.joined ? t('New sign-in link', 'Nuevo enlace') : t('Invite', 'Invitar')}</button>` : ''}<button class="btn small" data-staff="${p.id}">${t('Edit', 'Editar')}</button>` : ''}</div></li>`).join('')}</ul></section>
+  <section><div class="head"><h2>${t('Teachers', 'Docentes')}</h2>${S.me.admin ? `<button class="btn small" data-staff="">${t('Add a teacher', 'Agregar docente')}</button>` : ''}</div><ul class="list">${[...S.d.staff].sort(byName).map((p) => `<li><div class="row">${av(p)}<span class="g1"><b>${esc(p.name)}${p.id === S.me.id ? ` <span class="tag">${t('You', 'Tú')}</span>` : ''}</b><span class="mute">${esc(t(p.role, p.roleEs || p.role))}${S.me.admin && !p.joined ? `<br>${t('Hasn’t signed in yet', 'Aún no ha entrado')}` : ''}</span></span></div>
+  <div class="acts">${p.id !== S.me.id ? `<a class="btn small" style="text-decoration:none" href="#messages/${esc(p.id)}">${t('Message', 'Mensaje')}</a>` : ''}${p.phone && p.id !== S.me.id ? `<a class="btn small" style="text-decoration:none" target="_blank" rel="noopener" href="https://wa.me/${p.phone.slice(1)}">WhatsApp</a>` : ''}${S.me.admin ? `<button class="btn small" data-staff="${p.id}">${t('Edit', 'Editar')}</button>` : ''}</div></li>`).join('')}</ul></section>
+  ${S.me.admin ? `<section><h2>${t('Sign-in', 'Acceso')}</h2><p style="margin-top:6px">${t('Everyone uses the same password, then taps their own name.', 'Todos usan la misma contraseña y luego tocan su nombre.')}</p><div class="foot" style="margin-top:12px"><button class="btn" data-share>${t('Share the site', 'Compartir el sitio')}</button><button class="btn" data-pw>${t('Change password', 'Cambiar contraseña')}</button></div></section>` : ''}
   <section><h2>${t('Your details', 'Tus datos')}</h2><form data-form="phone"><label>${t('WhatsApp number', 'Número de WhatsApp')} <span class="hint">${t('optional, the team can see it', 'opcional, el equipo lo ve')}</span><input name="phone" type="tel" autocomplete="tel" value="${esc(S.me.phone)}" placeholder="+506 8888 8888"></label><p class="err"></p><div class="foot"><button class="btn">${t('Save number', 'Guardar número')}</button><button type="button" class="btn" data-logout>${t('Sign out', 'Cerrar sesión')}</button></div></form></section></main>`;
 }
 
 const langBtns = () => `<div class="lang" role="group" aria-label="Language / Idioma"><button data-lang="en" aria-pressed="${lang === 'en'}">EN</button><button data-lang="es" aria-pressed="${lang === 'es'}">ES</button></div>`;
 const LOGO = '<img src="/logo.png" alt="Wild Child Nosara" width="760" height="69">';
 const door = (inner) => `<div class="door"><div>${LOGO}${inner}${langBtns()}</div></div>`;
-const signin = () => door(`<h1>${t('Teachers', 'Docentes')}</h1><form data-form="login"><label>${t('First name', 'Nombre')}<input name="name" autocomplete="username" autocapitalize="words" required></label><label>${t('6-number PIN', 'PIN de 6 números')}<input name="pin" type="password" inputmode="numeric" maxlength="6" autocomplete="current-password" required></label><p class="err" role="alert"></p><button class="btn main">${t('Sign in', 'Entrar')}</button></form><p>${t('First time, or forgot your PIN? Ask Lili or Alexandra for your link.', '¿Primera vez o no recuerdas tu PIN? Pide tu enlace a Lili o Alexandra.')}</p>`);
-const joining = () => door(S.joinName === undefined ? `<p>${t('Opening your link…', 'Abriendo tu enlace…')}</p>` : S.joinName ? `<h1>${t('Welcome', 'Te damos la bienvenida')}, ${esc(S.joinName)}</h1><form data-form="join"><p>${t('Choose a PIN. You’ll only need it if you get signed out.', 'Elige un PIN. Solo lo necesitarás si se cierra tu sesión.')}</p><input type="hidden" autocomplete="username" value="${esc(S.joinName)}"><label>${t('6 numbers', '6 números')}<input name="pin" type="password" inputmode="numeric" maxlength="6" autocomplete="new-password" required></label><label>${t('The same 6 numbers again', 'Los mismos 6 números')}<input name="pin2" type="password" inputmode="numeric" maxlength="6" autocomplete="new-password" required></label><p class="err" role="alert"></p><button class="btn main">${t('Start', 'Empezar')}</button></form>` : `<p>${say('invite')}</p><button class="btn main" data-tosignin>${t('Go to sign in', 'Ir a entrar')}</button>`);
+const signin = () => door(S.people ? `<h1>${t('Who are you?', '¿Quién eres?')}</h1><p>${t('Tap your name. This device stays signed in.', 'Toca tu nombre. Este dispositivo queda conectado.')}</p><div class="whos">${[...S.people].sort(byName).map((p) => `<button data-iam="${esc(p.id)}" style="--c:${p.color}">${esc(p.name)}</button>`).join('')}</div><p class="err" role="alert"></p><p>${t('Not on the list? Ask Lili or Alexandra to add you.', '¿No estás en la lista? Pide a Lili o Alexandra que te agreguen.')}</p>`
+  : `<h1>${t('Teachers', 'Docentes')}</h1><form data-form="enter"><label>${t('Team password', 'Contraseña del equipo')}<input name="password" type="password" autocomplete="current-password" autocapitalize="none" spellcheck="false" required></label><label class="ck" style="margin-top:10px"><input type="checkbox" data-show>${t('Show password', 'Mostrar contraseña')}</label><p class="err" role="alert"></p><button class="btn main">${t('Continue', 'Continuar')}</button></form>`);
 
-const IC = { today: '<circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6l1.5 1.5M16.9 16.9l1.5 1.5M18.4 5.6l-1.5 1.5M7.1 16.9l-1.5 1.5"/>', kids: '<circle cx="8" cy="8" r="3"/><circle cx="17" cy="10" r="2.4"/><path d="M2.5 20c0-4 2.4-6.5 5.5-6.5s5.5 2.5 5.5 6.500M15 15c3.5-.8 6.5 1 6.5 5"/>', week: '<rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M8.5 3v4M15.5 3v4"/>', messages: '<path d="M4 5h16v11H10l-5 4v-4H4z"/>', team: '<path d="M12 21C7 17 3.5 13.8 3.5 9.8 3.5 7 5.6 5 8 5c1.7 0 3.2.9 4 2.400C12.8 5.9 14.3 5 16 5c2.4 0 4.5 2 4.5 4.8 0 4-3.5 7.2-8.5 11.200z"/>' };
+const IC = { today: '<circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6l1.5 1.5M16.9 16.9l1.5 1.5M18.4 5.6l-1.5 1.5M7.1 16.9l-1.5 1.5"/>', kids: '<circle cx="8" cy="8" r="3"/><circle cx="17" cy="10" r="2.4"/><path d="M2.5 20c0-4 2.4-6.5 5.5-6.5s5.5 2.5 5.5 6.500M15 15c3.5-.8 6.5 1 6.5 5"/>', week: '<rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M8.5 3v4M15.5 3v4"/>', menu: '<path d="M4 11h16a8 8 0 0 1-16 0zM8 21h8M9 4c-1 1.5 1 2.5 0 4M14 4c-1 1.5 1 2.5 0 4"/>', messages: '<path d="M4 5h16v11H10l-5 4v-4H4z"/>', team: '<path d="M12 21C7 17 3.5 13.8 3.5 9.8 3.5 7 5.6 5 8 5c1.7 0 3.2.9 4 2.400C12.8 5.9 14.3 5 16 5c2.4 0 4.5 2 4.5 4.8 0 4-3.5 7.2-8.5 11.200z"/>' };
 const route = () => { const [v, x] = decodeURIComponent(location.hash.slice(1)).split('/'); return IC[v] ? [v, x] : ['today']; };
 let shown = '';
 function render() {
   document.documentElement.lang = lang;
   const app = $('#app');
-  if (S.code) { app.innerHTML = joining(); return; }
   if (!S.me || !S.d) { app.innerHTML = signin(); document.title = 'Wild Child Teachers'; return; }
   const [v, x] = route(), key = location.hash, y = scrollY, n = unread();
   if (v === 'messages' && x && x !== 'all' && (P(x).gone || x === S.me.id)) { location.hash = '#messages'; return; }
   const keep = [...app.querySelectorAll('form[data-form]')].map((f) => [f.dataset.form, [...f.elements].filter((e) => e.name && e.type !== 'password').map((e) => [e.name, e.value])]), foc = document.activeElement?.name;
-  const L = { today: t('Today', 'Hoy'), kids: t('Children', 'Niños'), week: t('Week', 'Semana'), messages: t('Messages', 'Mensajes'), team: t('Team', 'Equipo') };
-  app.innerHTML = `<header class="top"><div>${LOGO}<nav>${Object.keys(IC).map((k) => `<a href="#${k}" ${k === v ? 'aria-current="page"' : ''}><svg viewBox="0 0 24 24" aria-hidden="true">${IC[k]}</svg>${L[k]}${k === 'messages' && n ? `<span class="n">${n}</span>` : ''}</a>`).join('')}</nav>${langBtns()}</div></header>${{ today, kids, week, messages, team }[v](x)}`;
+  const L = { today: t('Today', 'Hoy'), kids: t('Children', 'Niños'), week: t('Week', 'Semana'), menu: t('Menu', 'Menú'), messages: t('Messages', 'Mensajes'), team: t('Team', 'Equipo') };
+  app.innerHTML = `<header class="top"><div>${LOGO}<nav>${Object.keys(IC).map((k) => `<a href="#${k}" ${k === v ? 'aria-current="page"' : ''}><svg viewBox="0 0 24 24" aria-hidden="true">${IC[k]}</svg>${L[k]}${k === 'messages' && n ? `<span class="n">${n}</span>` : ''}</a>`).join('')}</nav>${langBtns()}</div></header>${{ today, kids, week, menu, messages, team }[v](x)}`;
   document.title = (n ? `(${n}) ` : '') + L[v] + ' | Wild Child Teachers';
   if (shown === key) { keep.forEach(([f, vs]) => { const e = $(`form[data-form="${f}"]`, app); if (e) vs.forEach(([k, val]) => { if (e.elements[k]) e.elements[k].value = val; }); }); if (foc) $(`form [name="${foc}"]`, app)?.focus({ preventScroll: true }); scrollTo(0, y); }
-  else { scrollTo(0, v === 'messages' && x && x !== 'all' && S.chatWith === x ? 1e6 : 0); shown = key; }
+  else { scrollTo(0, v === 'messages' && x && x !== 'all' && S.chatWith === x ? 1e6 : 0); if (key === '#menu' && !wide.matches && shown !== key) $('.now')?.scrollIntoView({ block: 'center' }); shown = key; }
 }
 
 // ---------- dialogs
@@ -296,27 +309,27 @@ function itemForm(id, d) {
 }
 function menuForm(d) {
   const m = S.d.menu[dow(d)], wd = fmt(d, { weekday: 'long' }), F = (n, l) => `<label>${l}<textarea name="${n}" rows="2" maxlength="200">${esc(m[n])}</textarea></label>`;
-  ask(t('Menu for ', 'Menú del ') + wd, `${F('snack', t('Snack, English', 'Merienda, inglés'))}${F('snackEs', t('Snack, Spanish', 'Merienda, español'))}${F('lunch', t('Lunch, English', 'Almuerzo, inglés'))}${F('lunchEs', t('Lunch, Spanish', 'Almuerzo, español'))}<fieldset><label class="ck"><input type="radio" name="every" value="" checked>${t('Only ', 'Solo el ')}${md(d)}</label><label class="ck"><input type="radio" name="every" value="1">${t(`Every ${wd}`, `Todos los ${wd.replace(/o$/, 'os')}`)}</label></fieldset>`,
+  ask(t('Menu for ', 'Menú del ') + wd, `${F('snack', t('Snack, English', 'Merienda, inglés'))}${F('snackEs', t('Snack, Spanish', 'Merienda, español'))}${F('lunch', t('Lunch, English', 'Almuerzo, inglés'))}${F('lunchEs', t('Lunch, Spanish', 'Almuerzo, español'))}<fieldset><label class="ck"><input type="radio" name="every" value="" checked>${t('Only ', 'Solo el ')}${md(d)}</label><label class="ck"><input type="radio" name="every" value="1">${everyDay(d)}</label></fieldset>`,
   async (f) => { await api('menu', { date: d, ...Object.fromEntries(f), every: !!f.get('every') }); return t('Menu saved.', 'Menú guardado.'); });
 }
+const everyDay = (d) => { const w = fmt(d, { weekday: 'long' }); return t(`Every ${w} from now on`, `Todos los ${w} desde ahora`); };
 function dutyForm(m, d) {
   const was = duty(d)[m] || '';
-  ask(t(`${MEAL[m]()} duty`, `Turno de ${MEAL[m]().toLowerCase()}`), `<p class="mute">${long(d)}</p><label>${t('Who’s on duty', 'Quién tiene el turno')}<select name="staff">${opt('', t('Nobody yet', 'Nadie todavía'), !was)}${[...S.d.staff].sort(byName).map((p) => opt(p.id, p.name + (isOut(p.id, d) ? t(' (out)', ' (no estará)') : ''), p.id === was)).join('')}</select></label>`,
-  async (f) => { await api('duty', { date: d, meal: m, staff: f.get('staff') || null, was }); return t('Duty saved.', 'Turno guardado.'); });
+  ask(MEAL[m](), `<p class="mute">${long(d)}</p><label>${t('Who’s on duty', 'Quién tiene el turno')}<select name="staff">${opt('', t('Nobody yet', 'Nadie todavía'), !was)}${[...S.d.staff].sort(byName).map((p) => opt(p.id, p.name + (isOut(p.id, d) ? t(' (out)', ' (no estará)') : ''), p.id === was)).join('')}</select></label><fieldset><label class="ck"><input type="radio" name="every" value="" checked>${t('Only ', 'Solo el ')}${md(d)}</label><label class="ck"><input type="radio" name="every" value="1">${everyDay(d)}</label></fieldset>`,
+  async (f) => { await api('duty', { date: d, meal: m, staff: f.get('staff') || null, was, every: !!f.get('every') }); return t('Duty saved.', 'Turno guardado.'); });
 }
 function staffForm(id) {
   const p = id ? P(id) : { name: '', role: '', admin: false };
-  ask(id ? p.name : t('Add a teacher', 'Agregar docente'), `<label>${t('First name', 'Nombre')}<input name="name" maxlength="60" required value="${esc(p.name)}"></label><label>${t('What they teach', 'Qué enseña')}<input name="role" maxlength="120" value="${esc(p.role)}"></label><label class="ck" style="margin-top:14px"><input type="checkbox" name="admin" ${p.admin ? 'checked' : ''}>${t('Can manage teachers and see all sign-ups', 'Puede administrar docentes')}</label>`,
-  async (f) => { await api('staffSave', { id: id || '', name: f.get('name'), role: f.get('role'), admin: !!f.get('admin') }); return id ? t('Saved.', 'Guardado.') : t('Added. Tap Invite to send their link.', 'Agregado. Toca Invitar para enviar su enlace.'); },
+  ask(id ? p.name : t('Add a teacher', 'Agregar docente'), `<label>${t('First name', 'Nombre')}<input name="name" maxlength="60" required value="${esc(p.name)}"></label><label>${t('What they teach', 'Qué enseña')}<input name="role" maxlength="120" value="${esc(p.role)}"></label><label class="ck" style="margin-top:14px"><input type="checkbox" name="admin" ${p.admin ? 'checked' : ''}>${t('Can manage teachers and see all sign-ups', 'Puede administrar docentes')}</label><fieldset><legend>${t('Color', 'Color')}</legend><div class="sw">${S.d.colors.map((c, i) => { const o = S.d.staff.find((x) => x.color === c && x.id !== id); return `<label style="--c:${c}"><input type="radio" name="color" value="${c}" ${p.color === c ? 'checked' : ''} aria-label="${t('Color', 'Color')} ${i + 1}${o ? ', ' + esc(o.name) : ''}"><span>${o ? esc(o.name[0]) : ''}</span></label>`; }).join('')}</div><p class="hint">${t('A letter means someone already has that color.', 'Una letra indica que alguien ya tiene ese color.')}</p></fieldset>`,
+  async (f) => { await api('staffSave', { id: id || '', name: f.get('name'), role: f.get('role'), color: f.get('color') || '', admin: !!f.get('admin') }); return id ? t('Saved.', 'Guardado.') : t('Added. They can sign in and tap their name.', 'Agregado. Ya puede entrar y tocar su nombre.'); },
   { extra: id && id !== S.me.id ? `<button type="button" class="btn warn" data-rmstaff="${id}">${t('Remove teacher', 'Quitar docente')}</button>` : '' });
 }
-async function invite(id) {
-  try {
-    const { code } = await api('invite', { id }), url = `${location.origin}/#join=${code}`, p = P(id);
-    const msg = t(`Hi ${p.name}! Here's your link to the Wild Child teachers' site: ${url}\nIt works once and for 7 days. Open it and choose a PIN.`, `¡Hola ${p.name}! Este es tu enlace al sitio de docentes de Wild Child: ${url}\nFunciona una sola vez, durante 7 días. Ábrelo y elige un PIN.`);
-    ask(t('Link for ', 'Enlace para ') + p.name, `<p style="margin-top:10px">${t(`Send this only to ${esc(p.name)}. It works once, for 7 days.`, `Envíalo solo a ${esc(p.name)}. Funciona una vez, durante 7 días.`)}</p><label>${t('Message', 'Mensaje')}<textarea id="inv" rows="5" readonly>${esc(msg)}</textarea></label>`, null, { extra: `<a class="btn main" style="text-decoration:none" target="_blank" rel="noopener" href="https://wa.me/${p.phone ? p.phone.slice(1) : ''}?text=${encodeURIComponent(msg)}">${t('Send on WhatsApp', 'Enviar por WhatsApp')}</a><button type="button" class="btn" data-copy>${t('Copy', 'Copiar')}</button>` });
-    load().then(render);
-  } catch (e) { toast(say(e.message)); }
+function share() {
+  const msg = t(`Hi! This is the Wild Child teachers' site: ${location.origin}\nUse the team password, then tap your name.`, `¡Hola! Este es el sitio de docentes de Wild Child: ${location.origin}\nUsa la contraseña del equipo y luego toca tu nombre.`);
+  ask(t('Share the site', 'Compartir el sitio'), `<p style="margin-top:10px">${t('Send the password separately, and only to teachers.', 'Envía la contraseña por separado y solo a docentes.')}</p><label>${t('Message', 'Mensaje')}<textarea id="inv" rows="4" readonly>${esc(msg)}</textarea></label>`, null, { extra: `<a class="btn main" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(msg)}">${t('Send on WhatsApp', 'Enviar por WhatsApp')}</a><button type="button" class="btn" data-copy>${t('Copy', 'Copiar')}</button>` });
+}
+function pwForm() {
+  ask(t('Change password', 'Cambiar contraseña'), `<p style="margin-top:10px">${t('Everyone else will be signed out and need the new one.', 'Se cerrará la sesión de los demás y necesitarán la nueva.')}</p><label>${t('Current password', 'Contraseña actual')}<input name="now" type="password" autocomplete="current-password" required></label><label>${t('New password', 'Contraseña nueva')} <span class="hint">${t('at least 8 characters', 'al menos 8 caracteres')}</span><input name="next" type="text" autocomplete="new-password" autocapitalize="none" spellcheck="false" maxlength="100" required></label>`, async (f) => { await api('password', Object.fromEntries(f)); return t('Password changed.', 'Contraseña cambiada.'); });
 }
 function pastWeeks() {
   const cur = monday(now()), start = monday([...S.d.roster.kids.map((k) => k.first), add(cur, -7)].filter((d) => d >= '2026-08-01').sort()[0] || add(cur, -7)), l = [];
@@ -330,7 +343,7 @@ document.addEventListener('click', async (e) => {
   const b = e.target.closest('button,[data-close]'); if (!b) return; const x = b.dataset;
   if ('close' in x) return dlg.close();
   if (x.lang) { lang = x.lang; store.setItem('wc-lang', lang); return render(); }
-  if ('tosignin' in x) { S.code = null; return render(); }
+  if (x.iam) { try { await api('login', { password: S.pass, id: x.iam }); S.pass = ''; S.people = null; await load(); render(); } catch (err) { const m = say(err.message); if (['wrong', 'locked', 'person'].includes(err.message)) S.people = null; render(); $('.err').textContent = m; } return; }
   if (x.go) { if (dlg.open) dlg.close(); return go(x.go); }
   if ('past' in x) return pastWeeks();
   if (x.sat) { S.kidsView = 'day'; location.hash = '#kids'; return go(x.sat); }
@@ -360,26 +373,24 @@ document.addEventListener('click', async (e) => {
   if (x.rmpost) return sure(t('Delete this note?', '¿Borrar esta nota?'), t('Delete', 'Borrar'), () => api('postRemove', { id: x.rmpost }).then(() => t('Deleted.', 'Borrada.')));
   if (x.pin) return act('postPin', { id: x.pin, pin: !!x.v });
   if ('staff' in x) return staffForm(x.staff);
-  if (x.invite) return invite(x.invite);
+  if ('share' in x) return share();
+  if ('pw' in x) return pwForm();
   if (x.rmstaff) return sure(t(`Remove ${P(x.rmstaff).name}? They’ll be signed out.`, `¿Quitar a ${P(x.rmstaff).name}? Se cerrará su sesión.`), t('Remove teacher', 'Quitar docente'), () => api('staffRemove', { id: x.rmstaff }).then(() => t('Removed.', 'Quitado.')));
   if ('copy' in x) { const a = $('#inv'); try { await navigator.clipboard.writeText(a.value); } catch { a.select(); document.execCommand('copy'); } b.textContent = t('Copied', 'Copiado'); return; }
-  if ('logout' in x) { await api('logout').catch(() => {}); S.me = S.d = null; location.hash = ''; render(); }
+  if ('logout' in x) { S.people = null; await api('logout').catch(() => {}); S.me = S.d = null; location.hash = ''; render(); }
 });
 document.addEventListener('submit', async (e) => {
   const f = e.target, k = f.dataset.form; if (!k) return; e.preventDefault();
   const v = Object.fromEntries(new FormData(f)), err = $('.err', f), btn = $('button.main,button', f); if (btn.disabled) return; btn.disabled = true; if (err) err.textContent = '';
   try {
-    if (k === 'login') { await api('login', v); await load(); render(); }
-    if (k === 'join') {
-      if (v.pin !== v.pin2) { err.textContent = t('The two PINs don’t match.', 'Los PIN no coinciden.'); return; }
-      await api('join', { code: S.code, pin: v.pin }); S.code = null; await load(); render();
-    }
+    if (k === 'enter') { S.people = (await api('enter', v)).people; S.pass = v.password; render(); }
     if (k === 'post') { await api('post', v); f.reset(); await load(); render(); toast(t('Posted.', 'Publicada.')); }
     if (k === 'phone') { await api('phone', v); await load(); render(); toast(t('Number saved.', 'Número guardado.')); }
     if (k === 'dm' && v.text.trim()) { const r = await api('dmSend', { to: f.dataset.to, text: v.text }); S.chat = r.list; S.chatWith = f.dataset.to; f.reset(); render(); scrollTo(0, 1e6); load().catch(() => {}); }
   } catch (x) { if (err) err.textContent = say(x.message); else toast(say(x.message)); }
   finally { btn.disabled = false; }
 });
+document.addEventListener('change', (e) => { if ('show' in e.target.dataset) $('[name=password]').type = e.target.checked ? 'text' : 'password'; });
 document.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey && e.target.closest('[data-form=dm]') && matchMedia('(hover:hover)').matches) { e.preventDefault(); e.target.form.requestSubmit(); } });
 dlg.addEventListener('click', (e) => { if (e.target === dlg) { const r = dlg.getBoundingClientRect(); if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) dlg.close(); } });
 
@@ -387,7 +398,7 @@ async function openChat() {
   const [v, x] = route(); if (!S.me || !S.d || v !== 'messages' || !x || x === 'all' || P(x).gone) return;
   try { const r = await api('dmOpen', { with: x }); if (route()[1] !== x) return; const fresh = S.chatWith !== x || r.list.length !== S.chat.length; S.chat = r.list; S.chatWith = x; if (S.d.threads[x]) S.d.threads[x].unread = 0; if (fresh) { render(); scrollTo(0, 1e6); } } catch {}
 }
-addEventListener('hashchange', () => { const j = location.hash.match(/^#join=(.+)/); if (j) return boot(); if (route()[0] === 'week' && dow(S.date) > 4) S.date = add(monday(S.date), 4); render(); openChat(); });
+addEventListener('hashchange', () => { if (route()[0] === 'week' && dow(S.date) > 4) S.date = add(monday(S.date), 4); render(); openChat(); });
 wide.addEventListener('change', () => S.d && render());
 const quiet = () => !document.hidden && S.me && !dlg.open;
 setInterval(() => { if (quiet()) load().then(() => { if (!dlg.open) render(); }).catch(() => {}); }, 90e3);
@@ -395,8 +406,7 @@ setInterval(() => { if (quiet()) openChat(); }, 15e3);
 document.addEventListener('visibilitychange', () => { if (quiet()) { load().then(() => { if (!dlg.open) render(); openChat(); }).catch(() => {}); } });
 
 async function boot() {
-  const j = location.hash.match(/^#join=([\w-]+)/);
-  if (j) { S.code = j[1]; history.replaceState(null, '', '/'); render(); try { S.joinName = (await api('joinInfo', { code: S.code })).name; } catch { S.joinName = ''; } return render(); }
+  if (location.hash.startsWith('#join=')) history.replaceState(null, '', '/');
   try { const { me } = await api('session'); if (me) { await load(); } } catch (e) { if (e.message !== 'signin') toast(t('Couldn’t load. Check your connection and refresh.', 'No se pudo cargar. Revisa tu conexión y actualiza.')); }
   render(); openChat();
 }

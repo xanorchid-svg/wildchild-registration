@@ -180,3 +180,38 @@ dl{margin:14px 0 0}dt{font-size:15px;color:var(--mute);margin-top:10px}dd{margin
 a.btn{display:inline-flex;align-items:center;justify-content:center;text-decoration:none}
 .btn{white-space:nowrap}
 #toast{width:max-content}
+
+.pills{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:5px}
+.pill{display:inline-block;background:var(--c);color:#fff;font-weight:500;font-size:16px;line-height:1.3;padding:3px 11px;border-radius:14px;white-space:nowrap}
+.pills .tag{margin-left:0}
+.who1{display:inline-flex;gap:7px;align-items:center;margin-right:12px;font-size:16px}
+.plan li{position:relative;padding:12px 10px 12px 16px;border-top:0;margin-bottom:8px;border-radius:0 10px 10px 0;background:#efeadb;grid-template-columns:64px 1fr}
+.plan li::before{content:"";position:absolute;left:0;top:0;bottom:0;width:6px;background:#b9b39c}
+.plan li.col1{background:#efeadb;background:color-mix(in srgb,var(--c) 11%,#fffdf8)}
+.plan li.col1::before{background:var(--bar)}
+.plan time{color:var(--ink)}
+.food{margin-top:8px}.food b{font-weight:600;color:var(--brown);display:block}
+.duties{margin-top:6px;border-top:2px solid var(--line)}
+.duties li{padding:9px 0;border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;gap:8px 12px;flex-wrap:wrap}
+.duties .job{font-weight:500}
+.duties .doer{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.mdays .col{margin-top:34px}
+.mdays .now{background:var(--paper);outline:2px solid var(--royal);outline-offset:8px;border-radius:4px}
+nav a{min-width:0;font-size:12.5px}
+.sw{display:flex;flex-wrap:wrap;gap:8px;margin-top:6px}.sw label{margin:0;position:relative}
+.sw input{position:absolute;inset:0;opacity:0;width:44px;height:44px;margin:0;cursor:pointer}
+.sw span{display:grid;place-items:center;width:44px;height:44px;border-radius:50%;background:var(--c);color:#fff}
+.sw input:checked+span{box-shadow:0 0 0 3px var(--cream),0 0 0 6px var(--ink)}.sw input:focus-visible+span{outline:3px solid var(--royal);outline-offset:7px}
+@media(min-width:820px){nav a{font-size:16px}}
+@media(min-width:1060px){
+  .week .col{padding:0 8px;border:0}.week .col:first-child{padding-left:0}
+  .col .plan li{grid-template-columns:1fr}
+  .mdays .col{margin-top:14px}.mdays .col .head{display:block}
+  .mdays .now{outline-offset:0;padding-bottom:10px;border-radius:8px}.mdays .now:first-child{padding-left:16px}
+  .mdays .duties li{display:block}.mdays .food{min-height:104px}.duties .doer{margin-top:4px;min-height:42px}
+}
+
+.whos{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:20px}
+.whos button{min-height:52px;border:2px solid #F7F3EA;border-radius:26px;background:var(--c);color:#fff;font-weight:500;font-size:18px}
+.duties:empty{display:none}
+@media(min-width:1060px){.mdays .col .duties li{min-height:88px}}

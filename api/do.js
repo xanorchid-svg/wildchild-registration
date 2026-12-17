@@ -3,7 +3,7 @@ import crypto from 'node:crypto';
 import { read, update } from '../lib/store.js';
 import { roster } from '../lib/roster.js';
 import { harmony } from '../lib/harmony.js';
-import { STAFF, MENU, WEEKS } from '../lib/seed.js';
+import { STAFF, MENU, WEEKS, NEW_PEOPLE, COLORS, colorOf, ROLES, DUTY_RULES } from '../lib/seed.js';
 
 class Bad extends Error { constructor(code, status = 400) { super(code); this.status = status; } }
 const COOKIE = 'wct', DAYS90 = 90 * 864e5;
@@ -26,73 +26,72 @@ const same = (a, b) => { const x = Buffer.from(String(a)), y = Buffer.from(Strin
 const hashPin = (pin) => { const salt = crypto.randomBytes(16).toString('hex'); return salt + ':' + crypto.scryptSync(pin, salt, 32).toString('hex'); };
 const checkPin = (pin, h) => { const [salt, k] = String(h).split(':'); return same(crypto.scryptSync(pin, salt, 32).toString('hex'), k); };
 const setCookie = (res, v, age) => res.setHeader('Set-Cookie', `${COOKIE}=${v}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${age}${process.env.DATA_DIR ? '' : '; Secure'}`);
-const startSession = (res, p) => { const b = `${p.id}.${p.ver}.${Date.now() + DAYS90}`; setCookie(res, `${b}.${sign(b)}`, DAYS90 / 1000); };
+const startSession = (res, p, d) => { const b = `${p.id}.${p.ver}.${d.pwv || 0}.${Date.now() + DAYS90}`; setCookie(res, `${b}.${sign(b)}`, DAYS90 / 1000); };
 
-// The very first invite (Alexandra's) comes from SETUP_CODE. Everyone else is invited from the Team page.
-function staffSeed() {
-  const d = structuredClone(STAFF);
-  if (process.env.SETUP_CODE) d.people.find((p) => p.id === 'alexandra').invite = { h: sha(process.env.SETUP_CODE), exp: Date.parse('2027-02-01') };
+// One password for the whole team. It starts as TEAM_PASSWORD_HASH (salt:scrypt) and can be changed on the Team page,
+// which signs everyone out. The password itself is never stored.
+const passwordOk = (d, v) => { const h = d.pw || process.env.TEAM_PASSWORD_HASH; return !!h && typeof v === 'string' && v.length <= 100 && checkPin(v, h); };
+const ipKey = (req) => sha(secret() + String(req.headers['x-real-ip'] || req.headers['x-forwarded-for'] || 'local').split(',')[0].trim()).slice(0, 24);
+// 15 wrong tries from one connection lock it for 15 minutes (the school's teachers may share one connection).
+async function checkPassword(b, req) {
+  const k = ipKey(req), T15 = 15 * 6e4, t = (await read('tries.json', {}))[k];
+  if (t && t.n >= 15 && Date.now() - t.at < T15) throw new Bad('locked', 429);
+  const d = await getStaff();
+  if (passwordOk(d, b.password)) return d;
+  await update('tries.json', {}, (x) => { for (const i of Object.keys(x)) if (Date.now() - x[i].at > T15) delete x[i]; x[k] = { n: ((x[k] || {}).n || 0) + 1, at: Date.now() }; });
+  throw new Bad('wrong', 401);
+}
+
+const staffSeed = () => structuredClone(STAFF);
+function withNew(d) {
+  if (!d.merged) { for (const id of NEW_PEOPLE) { const p = STAFF.people.find((x) => x.id === id); if (!d.people.some((x) => x.id === id || norm(x.name) === norm(p.name))) d.people.push(structuredClone(p)); } d.merged = 1; }
   return d;
 }
-const getStaff = () => read('staff.json', staffSeed());
-const editStaff = (fn) => update('staff.json', staffSeed(), fn);
+const getStaff = async () => withNew(await read('staff.json', staffSeed()));
+const editStaff = (fn) => update('staff.json', staffSeed(), (d) => fn(withNew(d)));
 // Everything that isn't tied to one week: added children, absences, menu and the notes board.
-const SHARED = { added: [], absences: [], menu: MENU, posts: [] };
+const SHARED = { added: [], absences: [], menu: MENU, posts: [], rules: DUTY_RULES };
 const editShared = (fn) => update('shared.json', SHARED, fn);
 const inbox = (id) => `inbox/${id}.json`;
 const pair = (a, b) => `messages/${[a, b].sort().join('__')}.json`;
 const person = (doc, id) => { const p = doc.people.find((x) => x.id === id); if (!p) throw new Bad('person'); return p; };
-const pub = (p, admin) => ({ id: p.id, name: p.name, role: p.role, roleEs: p.roleEs || '', admin: p.admin, phone: p.phone, joined: !!p.pin, ...(admin ? { invited: !!(p.invite && p.invite.exp > Date.now()) } : {}) });
+const pub = (p) => ({ id: p.id, name: p.name, role: p.role, roleEs: p.roleEs || '', admin: p.admin, phone: p.phone, color: colorOf(p), joined: !!p.seen });
 
 async function who(req) {
   const m = (req.headers.cookie || '').match(/(?:^|;\s*)wct=([^;]+)/);
   if (!m) return null;
   const i = m[1].lastIndexOf('.'), b = m[1].slice(0, i);
   if (i < 0 || !same(sign(b), m[1].slice(i + 1))) return null;
-  const [id, ver, exp] = b.split('.');
-  if (Number(exp) < Date.now()) return null;
-  const p = (await getStaff()).people.find((x) => x.id === id);
-  return p && p.pin && String(p.ver) === ver ? p : null;
+  const [id, ver, pwv, exp] = b.split('.');
+  if (!(Number(exp) > Date.now())) return null;
+  const d = await getStaff(), p = d.people.find((x) => x.id === id);
+  return p && String(p.ver) === ver && String(d.pwv || 0) === pwv ? p : null;
 }
 
 const weekName = (m) => `weeks/${m}.json`;
 const weekSeed = (m) => ({ days: {}, duties: {}, marks: {}, ...structuredClone(WEEKS[m] || {}) });
+// Who has each kitchen duty on a date: this week's choice (null = nobody), else the standing rule. People who left don't count.
+function dutiesOn(w, shared, staff, d) {
+  const set = (w.duties || {})[d] || {}, out = {};
+  for (const r of ROLES) {
+    const id = r in set ? set[r] : (shared.rules || DUTY_RULES).filter((x) => x.role === r && x.dow === dow(d) && x.from <= d).sort((a, b) => a.from.localeCompare(b.from)).at(-1)?.staff;
+    if (id && staff.people.some((p) => p.id === id)) out[r] = id;
+  }
+  return out;
+}
 const stamp = (me) => ({ by: me.id, at: Date.now() });
 const needAdmin = (me) => { if (!me.admin) throw new Bad('admin', 403); };
 const mustStaff = async (id) => { person(await getStaff(), id); return id; };
 
 const open = {
   async session(b, req) { const p = await who(req); return { me: p ? pub(p) : null }; },
-  async joinInfo(b) {
-    const h = sha(S(b.code, 80)), p = (await getStaff()).people.find((x) => x.invite && same(x.invite.h, h) && x.invite.exp > Date.now());
-    if (!p) throw new Bad('invite', 404);
-    return { name: p.name };
-  },
-  async join(b, req, res) {
-    if (!/^\d{6}$/.test(b.pin || '') || /^(\d)\1+$/.test(b.pin) || '01234567890 9876543210'.includes(b.pin)) throw new Bad('pin');
-    const h = sha(S(b.code, 80)), pin = hashPin(b.pin);
-    const { out } = await editStaff((d) => {
-      const p = d.people.find((x) => x.invite && same(x.invite.h, h) && x.invite.exp > Date.now());
-      if (!p) throw new Bad('invite', 404);
-      p.pin = pin; p.invite = null; p.ver++; p.fails = 0; p.lock = 0;
-      return p;
-    });
-    startSession(res, out);
-    return { me: pub(out) };
-  },
+  // Step 1: the password. Only then are the team's names shown.
+  async enter(b, req) { const d = await checkPassword(b, req); return { people: d.people.map((p) => ({ id: p.id, name: p.name, color: colorOf(p) })) }; },
+  // Step 2: who you are.
   async login(b, req, res) {
-    const name = norm(S(b.name, 60)), pin = String(b.pin || '').slice(0, 12);
-    const { out } = await editStaff((d) => {
-      const p = d.people.find((x) => norm(x.name) === name && x.pin);
-      if (!p) return 'wrong';
-      if (p.lock > Date.now()) return 'locked';
-      if (checkPin(pin, p.pin)) { p.fails = 0; p.lock = 0; return p; }
-      p.fails = (p.fails || 0) + 1;
-      if (p.fails >= 5) { p.fails = 0; p.lock = Date.now() + 15 * 6e4; return 'locked'; }
-      return 'wrong';
-    });
-    if (typeof out === 'string') throw new Bad(out, out === 'locked' ? 429 : 401);
-    startSession(res, out);
+    await checkPassword(b, req);
+    const { doc, out } = await editStaff((d) => { const p = person(d, b.id); p.seen = true; return p; });
+    startSession(res, out, doc);
     return { me: pub(out) };
   },
   async logout(b, req, res) { setCookie(res, '', 0); return {}; },
@@ -102,9 +101,9 @@ const ops = {
   async load(me, b) {
     const m = monday(date(b.date)), dates = [0, 1, 2, 3, 4].map((i) => add(m, i));
     const [staff, kids, shared, week, box, sat] = await Promise.all([getStaff(), roster(), read('shared.json', SHARED), read(weekName(m), weekSeed(m)), read(inbox(me.id), { threads: {} }), harmony()]);
-    const menu = shared.menu, pays = me.admin || me.id === 'jennifer';
+    const menu = shared.menu, colors = COLORS, pays = me.admin || me.id === 'jennifer';
     return {
-      me: pub(me), monday: m, staff: staff.people.map((p) => pub(p, me.admin)), roster: kids, added: shared.added, week,
+      me: pub(me), colors, monday: m, staff: staff.people.map(pub), roster: kids, added: shared.added, week: { ...week, duties: Object.fromEntries(dates.map((d) => [d, dutiesOn(week, shared, staff, d)])) },
       menu: dates.map((d, i) => ({ ...menu.usual[i], ...((menu.weeks[m] || {})[i] || {}), special: !!(menu.weeks[m] || {})[i] })),
       absences: shared.absences.filter((a) => a.to >= add(m, -7)), posts: shared.posts, threads: box.threads,
       harmony: { updated: sat.updated, live: sat.live, list: sat.list.filter((x) => x.date >= m).map(({ paid, ...x }) => (pays ? { ...x, paid } : x)) },
@@ -166,12 +165,13 @@ const ops = {
   },
   async duty(me, b) {
     const d0 = school(b.date), m = monday(d0), id = b.staff ? await mustStaff(b.staff) : null;
-    if (!['snack', 'lunch'].includes(b.meal)) throw new Bad('meal');
+    if (!ROLES.includes(b.meal)) throw new Bad('meal');
+    const [shared, staff] = await Promise.all([read('shared.json', SHARED), getStaff()]);
     await update(weekName(m), weekSeed(m), (w) => {
-      const d = (w.duties[d0] ||= {}), now = d[b.meal] || null;
-      if ((b.was || null) !== now) throw new Bad('taken', 409);
-      if (id) d[b.meal] = id; else delete d[b.meal];
+      if ((b.was || null) !== (dutiesOn(w, shared, staff, d0)[b.meal] || null)) throw new Bad('taken', 409);
+      const d = (w.duties[d0] ||= {}); if (b.every) delete d[b.meal]; else d[b.meal] = id;
     });
+    if (b.every) await editShared((s) => { const r = (s.rules ||= structuredClone(DUTY_RULES)), k = { from: d0, dow: dow(d0), role: b.meal }; s.rules = r.filter((x) => !(x.from === k.from && x.dow === k.dow && x.role === k.role)); s.rules.push({ ...k, staff: id }); });
     return {};
   },
   async menu(me, b) {
@@ -223,16 +223,22 @@ const ops = {
     const { out } = await editStaff((d) => {
       if (d.people.some((p) => norm(p.name) === norm(name) && p.id !== b.id)) throw new Bad('samename');
       if (b.id === me.id && !b.admin) throw new Bad('self');
-      const p = b.id ? person(d, b.id) : { id: uid('t'), phone: '', pin: null, ver: 1, invite: null };
+      const p = b.id ? person(d, b.id) : { id: uid('t'), phone: '', ver: 1 };
       const role = S(b.role, 120); if (p.role !== role) p.roleEs = '';
       p.name = name; p.role = role; p.admin = !!b.admin;
+      if (COLORS.includes(b.color)) p.color = b.color; else if (!b.id) { const used = d.people.map(colorOf); p.color = COLORS.find((c) => !used.includes(c)) || COLORS[d.people.length % COLORS.length]; }
       if (!b.id) d.people.push(p);
       return p.id;
     });
     return { id: out };
   },
-  // A personal link that works once, for 7 days. Also how someone who forgot their PIN gets back in.
-  async invite(me, b) { needAdmin(me); const code = crypto.randomBytes(18).toString('base64url'); await editStaff((d) => { person(d, b.id).invite = { h: sha(code), exp: Date.now() + 7 * 864e5 }; }); return { code }; },
+  async password(me, b, res) {
+    needAdmin(me); const n = typeof b.next === 'string' ? b.next.trim() : ''; if (n.length < 8 || n.length > 100) throw new Bad('short');
+    if (!passwordOk(await getStaff(), b.now)) throw new Bad('wrongnow');
+    const { doc, out } = await editStaff((d) => { d.pw = hashPin(n); d.pwv = (d.pwv || 0) + 1; return person(d, me.id); });
+    startSession(res, out, doc);
+    return {};
+  },
   async staffRemove(me, b) { needAdmin(me); if (b.id === me.id) throw new Bad('self'); await editStaff((d) => { person(d, b.id); d.people = d.people.filter((p) => p.id !== b.id); }); return {}; },
 };
 
@@ -246,7 +252,7 @@ export default async function handler(req, res) {
     if (Object.hasOwn(open, b.op)) return res.status(200).json(await open[b.op](b, req, res));
     const me = await who(req); if (!me) throw new Bad('signin', 401);
     if (!Object.hasOwn(ops, b.op)) throw new Bad('op', 404);
-    return res.status(200).json(await ops[b.op](me, b));
+    return res.status(200).json(await ops[b.op](me, b, res));
   } catch (e) {
     if (e instanceof Bad) return res.status(e.status).json({ error: e.message });
     console.error('[do]', e);
