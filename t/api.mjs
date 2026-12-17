@@ -1,0 +1,27 @@
+const B='http://localhost:4173/api/do'; let n=0,f=0; const ok=(c,m)=>{n++; if(!c){f++;console.log('FAIL',m)}};
+const mk=()=>{let ck='';return async(op,b={},h={})=>{const r=await fetch(B,{method:'POST',headers:{'content-type':'application/json',cookie:ck,...h},body:JSON.stringify({op,...b})});const s=r.headers.get('set-cookie');if(s)ck=s.split(';')[0];return{s:r.status,j:await r.json(),ck}}};
+const x=mk(), anon=mk(), d='2026-12-17';
+ok((await anon('load',{date:d})).s===401,'anon blocked'); ok((await anon('joinInfo',{code:'bad'})).s===404,'bad invite');
+ok((await x('join',{code:'test-setup',pin:'111111'})).j.error==='pin','weak pin'); ok((await x('join',{code:'test-setup',pin:'482915'})).j.me?.id==='alexandra','join');
+ok((await anon('join',{code:'test-setup',pin:'482916'})).s===404,'one use');
+const L=async(u,dd=d)=>(await u('load',{date:dd})).j; let D=await L(x);
+ok(D.roster.kids.length===12,'roster'); ok(!JSON.stringify(D.staff).includes('"pin"')&&!JSON.stringify(D).includes('invite"'),'no secrets');
+const k=mk(); const inv=(await x('invite',{id:'karen'})).j.code; ok((await k('join',{code:inv,pin:'730184'})).j.me.id==='karen','karen');
+D=await L(k); ok(D.harmony.list.length===2&&!('paid' in D.harmony.list[0]),'paid hidden'); ok('paid' in (await L(x)).harmony.list[0],'paid admin');
+for(const[o,b]of[['invite',{id:'lili'}],['staffSave',{name:'Z'}],['staffRemove',{id:'lili'}],['postPin',{id:'a'}],['okKid',{id:'a'}]])ok((await k(o,b)).s===403,'admin only '+o);
+// 12 marks at once from two people all survive
+await Promise.all(Array.from({length:12},(_,i)=>(i%2?x:k)('mark',{date:d,kid:String(i+1),name:'n',status:'here'}))); D=await L(x); ok(Object.keys(D.week.marks[d]).length===12,'concurrent '+Object.keys(D.week.marks[d]).length);
+await x('mark',{date:d,kid:'1',name:'n',status:null}); ok(!(await L(x)).week.marks[d]['1'],'unmark'); ok((await x('mark',{date:'2026-12-20',kid:'1',name:'n',status:'here'})).s===400,'sunday');
+ok((await k('addKid',{name:'New Kid',group:'6–9',from:d,to:d,wd:[3],parent:'A',phone:'+506'})).s===200,'addKid'); ok((await k('addKid',{name:'New Kid',from:d,to:d,wd:[3]})).j.error==='group','group needed');
+await k('out',{from:d,to:'2026-12-18',staff:'lili'}); D=await L(x); ok(D.absences[0].staff==='karen','cannot set others out');
+const it=D.week.days[d].items.find(i=>i.title==='Storytime'); ok((await x('cover',{date:d,id:it.id,for:'karen',staff:'alexandra'})).s===200,'cover');
+const dn=mk(); await dn('join',{code:(await x('invite',{id:'ben'})).j.code,pin:'920471'}); ok((await dn('cover',{date:d,id:it.id,for:'karen',staff:'ben'})).j.error==='taken','cover taken');
+ok((await x('duty',{date:d,meal:'lunch',staff:'ben',was:null})).s===200,'duty'); ok((await k('duty',{date:d,meal:'lunch',staff:'karen',was:null})).j.error==='taken','duty race');
+await x('dmSend',{to:'karen',text:'hi'}); D=await L(k); ok(D.threads.alexandra.unread===1,'unread'); ok((await k('dmOpen',{with:'alexandra'})).j.list.length===1,'dm'); ok((await L(k)).threads.alexandra.unread===0,'read'); ok((await dn('dmOpen',{with:'alexandra'})).j.list.length===0&&!(await L(dn)).threads.karen,'private');
+ok((await x('copyWeek',{to:'2026-12-21'})).s===200,'copy'); D=await L(x,'2026-12-23'); ok(D.week.days['2026-12-25'].items.length===7&&D.week.days['2026-12-24'].items.every(i=>!Object.keys(i.cover).length),'copied clean'); ok((await x('copyWeek',{to:'2026-12-21'})).s===409,'no overwrite');
+await x('menu',{date:d,snack:'S',snackEs:'S',lunch:'L',lunchEs:'L'}); ok((await L(x)).menu[3].lunch==='L'&&(await L(x,'2026-12-24')).menu[3].lunch!=='L','menu one week');
+ok((await x('post',{text:'hello'},{origin:'https://evil.com'})).s===403,'origin'); ok((await x('constructor')).s===404&&(await anon('__proto__')).s===401,'proto ops');
+for(let i=0;i<4;i++)ok((await anon('login',{name:'Karen',pin:'000000'})).j.error==='wrong','wrong'); ok((await anon('login',{name:'karen',pin:'000000'})).j.error==='locked','lock'); ok((await anon('login',{name:'karen',pin:'730184'})).j.error==='locked','locked right pin');
+ok((await anon('login',{name:'ALEXANDRA ',pin:'482915'})).s===200,'login'); await x('staffRemove',{id:'ben'}); ok((await dn('load',{date:d})).s===401,'removed signed out');
+const forged=mk(); ok((await forged('load',{date:d},{cookie:'wct=lili.1.9999999999999.AAAA'})).s===401,'forged');
+console.log(n-f+'/'+n+' passed');

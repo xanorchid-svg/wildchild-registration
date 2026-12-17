@@ -1,0 +1,403 @@
+const $ = (s, e = document) => e.querySelector(s);
+const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+let store = {}; try { store = localStorage; store.getItem('x'); } catch { store = { getItem: () => null, setItem() {} }; }
+let lang = store.getItem('wc-lang') || ((navigator.language || '').startsWith('es') ? 'es' : 'en');
+const t = (en, es) => (lang === 'es' ? es : en);
+
+// Dates are plain YYYY-MM-DD strings in Costa Rica time.
+const now = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Costa_Rica' }).format(new Date());
+const D = (s) => new Date(s + 'T12:00:00Z');
+const add = (s, n) => new Date(D(s).getTime() + n * 864e5).toISOString().slice(0, 10);
+const dow = (s) => (D(s).getUTCDay() + 6) % 7;
+const monday = (s) => add(s, -dow(s));
+const fmt = (s, o) => D(s).toLocaleDateString(lang === 'es' ? 'es-CR' : 'en-US', { timeZone: 'UTC', ...o });
+const cap = (s) => s[0].toUpperCase() + s.slice(1);
+const md = (s) => fmt(s, { month: 'short', day: 'numeric' });
+const long = (s) => cap(fmt(s, { weekday: 'long', month: 'long', day: 'numeric' }));
+const at = (ms) => new Date(ms).toLocaleString(lang === 'es' ? 'es-CR' : 'en-US', { timeZone: 'America/Costa_Rica', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+const hm = (v) => { if (!v) return ''; const [h, m] = v.split(':').map(Number); return `${h % 12 || 12}:${String(m).padStart(2, '0')}`; };
+const DAYS = () => t(['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'], ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb']);
+const norm = (s) => String(s).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
+
+const schoolDay = () => { const d = now(); return dow(d) > 4 ? add(monday(d), 7) : d; };
+const S = { me: null, d: null, date: schoolDay(), kidsView: 'day', chat: null, chatWith: null, code: null };
+
+const ERR = {
+  wrong: ['That name and PIN don’t match. Check both and try again.', 'El nombre y el PIN no coinciden. Revísalos e inténtalo de nuevo.'],
+  locked: ['Too many tries. Wait 15 minutes, or ask Lili or Alexandra for a new link.', 'Demasiados intentos. Espera 15 minutos o pide un enlace nuevo a Lili o Alexandra.'],
+  invite: ['This link has been used or has expired. Ask Lili or Alexandra for a new one.', 'Este enlace ya se usó o venció. Pide uno nuevo a Lili o Alexandra.'],
+  pin: ['Choose 6 numbers that aren’t all the same or in a row.', 'Elige 6 números que no sean todos iguales ni seguidos.'],
+  taken: ['Someone else just changed this. Here’s the latest.', 'Alguien más acaba de cambiar esto. Aquí está lo más reciente.'],
+  gone: ['This was just removed by someone else.', 'Alguien más acaba de quitar esto.'],
+  notempty: ['This week already has a schedule.', 'Esta semana ya tiene horario.'],
+  nothing: ['There’s no earlier schedule to copy.', 'No hay un horario anterior para copiar.'],
+  name: ['Add a name.', 'Agrega un nombre.'], group: ['Choose an age group.', 'Elige un grupo de edad.'], days: ['Choose at least one day.', 'Elige al menos un día.'],
+  dates: ['The last day is before the first day.', 'El último día es antes del primero.'], date: ['Choose a school day.', 'Elige un día de clases.'],
+  title: ['Add the class or activity.', 'Agrega la clase o actividad.'], time: ['Add a start time.', 'Agrega la hora de inicio.'], times: ['The end time is before the start time.', 'La hora final es antes de la inicial.'],
+  phone: ['Include the country code, like +506 8888 8888.', 'Incluye el código de país, por ejemplo +506 8888 8888.'], samename: ['Someone on the team already has that name. Add a last initial.', 'Ya hay alguien con ese nombre. Agrega la inicial del apellido.'],
+  self: ['You can’t remove your own access.', 'No puedes quitar tu propio acceso.'], text: ['Write something first.', 'Escribe algo primero.'], busy: ['Several people saved at once. Try again.', 'Varias personas guardaron a la vez. Inténtalo de nuevo.'],
+  onlist: ['Already on the list for this day.', 'Ya está en la lista de este día.'],
+  offline: ['No connection. Your change wasn’t saved.', 'Sin conexión. Tu cambio no se guardó.'],
+};
+const say = (code) => t(...(ERR[code] || ['That didn’t save. Try again.', 'No se guardó. Inténtalo de nuevo.']));
+async function api(op, b = {}) {
+  let r; try { r = await fetch('/api/do', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ op, ...b }) }); } catch { throw new Error('offline'); }
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) { if (j.error === 'signin') { S.me = S.d = null; $('#dlg').close(); render(); } throw new Error(j.error || 'server'); }
+  return j;
+}
+let tt; const toast = (m) => { const e = $('#toast'); e.textContent = m; e.classList.add('on'); clearTimeout(tt); tt = setTimeout(() => e.classList.remove('on'), 4000); };
+let seq = 0;
+async function load() { const n = ++seq; const d = await api('load', { date: S.date }); if (n === seq) { S.d = d; S.me = d.me; } }
+async function act(op, b, msg) { try { const r = await api(op, b); await load(); render(); if (msg) toast(msg); return r; } catch (e) { toast(say(e.message)); await load().then(render).catch(() => {}); return null; } }
+async function go(date) { const m = monday(S.date); S.date = date; render(); if (monday(date) !== m) { try { await load(); render(); } catch (e) { toast(say(e.message)); } } }
+
+// ---------- people and absences
+const P = (id) => S.d.staff.find((p) => p.id === id) || { id, name: t('Former teacher', 'Exdocente'), role: '', gone: true };
+const isOut = (id, d) => S.d.absences.some((a) => a.staff === id && a.from <= d && a.to >= d);
+const outOn = (d) => [...new Set(S.d.absences.filter((a) => a.from <= d && a.to >= d).map((a) => a.staff))].map(P).filter((p) => !p.gone);
+const names = (ids) => { const l = ids.map((i) => P(i).name); return l.length < 2 ? l.join('') : l.slice(0, -1).join(', ') + t(' and ', ' y ') + l.at(-1); };
+const items = (d) => [...(((S.d.week.days || {})[d] || {}).items || [])].sort((a, b) => (a.from + (a.to || '99')).localeCompare(b.from + (b.to || '99')));
+const ttl = (i) => t(i.title, i.es || i.title), nte = (i) => t(i.note || i.noteEs, i.noteEs || i.note);
+const duty = (d) => (S.d.week.duties || {})[d] || {};
+const MEAL = { snack: () => t('Snack', 'Merienda'), lunch: () => t('Lunch', 'Almuerzo') };
+function gaps(d) {
+  const g = [];
+  items(d).forEach((i) => i.staff.forEach((s) => { if (isOut(s, d) && !(i.cover || {})[s]) g.push({ d, i, s }); }));
+  ['snack', 'lunch'].forEach((m) => { const s = duty(d)[m]; if (s && isOut(s, d)) g.push({ d, m, s }); });
+  return g;
+}
+
+// ---------- children
+const inStay = (k, d) => !(k.off || []).includes(d) && d >= k.first && (k.last ? d <= k.last : monday(d) === monday(k.first));
+const byName = (a, b) => a.name.localeCompare(b.name);
+function kidsOn(d) {
+  const w = dow(d), R = S.d.roster.kids, ext = S.d.added.filter((a) => a.from <= d && a.to >= d && a.wd.includes(w)), known = [], ask = [];
+  if (w < 5) R.forEach((k) => { if (inStay(k, d)) { if (!k.wd) ask.push(k); else if (k.wd.includes(w)) known.push(k); } });
+  if (w === 5) S.d.harmony.list.filter((h) => h.date === d).forEach((h) => known.push({ ...h, harmony: true }));
+  ext.forEach((a) => {
+    const r = R.find((k) => k.id === a.ref || (!a.ref && norm(k.name) === norm(a.name)));
+    if (r) { if (!known.includes(r)) known.push({ ...r, extra: a, alt: a.id }); }
+    else known.push({ id: a.id, name: a.name, group: a.group, allergies: a.allergies, medical: a.medical, parents: a.parent || a.phone ? [{ name: a.parent, phone: a.phone }] : [], lunch: a.lunch, note: a.note, first: a.from, last: a.to, wd: a.wd, added: a });
+  });
+  const ids = new Set([...known, ...ask].flatMap((k) => [k.id, k.alt])), marks = marksOn(d);
+  const also = Object.entries(marks).filter(([id]) => !ids.has(id)).map(([id, m]) => ({ id, ...(R.find((k) => k.id === id) || { name: m.name, group: '' }), also: true }));
+  return { known: [...known, ...also].sort(byName), ask: ask.filter((k) => !known.some((x) => x.id === k.id)).sort(byName) };
+}
+const marksOn = (d) => (S.d.week.marks || {})[d] || {};
+const mark = (k, d) => marksOn(d)[k.id] || marksOn(d)[k.alt] || null;
+const tally = (d) => { const { known, ask } = kidsOn(d), all = [...known, ...ask.filter((k) => mark(k, d))]; return { total: known.length, ask: ask.length, here: all.filter((k) => mark(k, d)?.s === 'here').length, absent: all.filter((k) => mark(k, d)?.s === 'absent').length, all: all.length }; };
+const allergy = (k) => (!k.allergies ? `<span>${t('No allergy info on file', 'Sin datos de alergias')}</span>` : k.allergies === 'none' ? '' : `<span class="al">${t('Allergy', 'Alergia')}: ${esc(k.allergies)}</span>`);
+
+const medical = (k) => (k.medical && k.medical !== 'none' ? `<span class="al">${t('Medical', 'Médico')}: ${esc(k.medical)}</span>` : '');
+// Weeks run Monday to Friday; a stay that starts midweek still counts that week.
+const wks = (a, b) => Math.round((D(monday(b)) - D(monday(a))) / 6048e5) + 1;
+function weeksText(k) {
+  if (!k.first) return '';
+  const n = now(), total = k.last ? wks(k.first, k.last) : 0, w = (x) => t(`${x} ${x === 1 ? 'week' : 'weeks'}`, `${x} ${x === 1 ? 'semana' : 'semanas'}`);
+  if (n < k.first) return total ? t(`${w(total)}, starting ${md(k.first)}`, `${w(total)}, empieza el ${md(k.first)}`) : t(`Starts ${md(k.first)}`, `Empieza el ${md(k.first)}`);
+  if (k.last && n > k.last) return t(`${w(total)}, finished ${md(k.last)}`, `${w(total)}, terminó el ${md(k.last)}`);
+  const so = wks(k.first, n); return total ? t(`In week ${so} of ${total}`, `En la semana ${so} de ${total}`) : t(`In week ${so}`, `En la semana ${so}`);
+}
+const parentLine = (p) => `${esc(p.name)}${p.phone ? `<br><a href="tel:${esc(p.phone.replace(/[^\d+]/g, ''))}">${esc(p.phone)}</a>${/^\+/.test(p.phone) ? `, <a target="_blank" rel="noopener" href="https://wa.me/${p.phone.replace(/\D/g, '')}">WhatsApp</a>` : ''}` : ''}`;
+
+// ---------- pieces
+const PATH = (() => { let p = ''; for (let i = 0; i <= 160; i++) { const a = i / 160 * Math.PI * 6.2, r = 3 + i / 160 * 41; p += (i ? 'L' : 'M') + (50 + r * Math.cos(a - 1.2)).toFixed(1) + ' ' + (50 + r * Math.sin(a - 1.2)).toFixed(1); } return p; })();
+const spiral = (n, of) => `<svg class="spiral" viewBox="0 0 100 100" role="img" aria-label="${t(`${n} of ${of} here`, `${n} de ${of} presentes`)}"><path class="bg" d="${PATH}"/>${n ? `<path class="fg" d="${PATH}" pathLength="100" stroke-dasharray="100 200" stroke-dashoffset="${100 - 100 * n / Math.max(of, 1)}"/>` : ''}</svg>`;
+const weekNav = () => { const m = monday(S.date); return `<div class="wk"><button class="round" data-go="${add(S.date, -7)}" aria-label="${t('Previous week', 'Semana anterior')}">‹</button><button class="round" data-go="${add(S.date, 7)}" aria-label="${t('Next week', 'Semana siguiente')}">›</button><strong>${md(m)} – ${md(add(m, 4))}</strong><button class="link" data-past>${t('Past weeks', 'Semanas pasadas')}</button>${monday(schoolDay()) !== m ? `<button class="btn small" data-go="${schoolDay()}">${t('This week', 'Esta semana')}</button>` : ''}</div>`; };
+const dayStrip = (n) => `<div class="days">${Array.from({ length: n }, (_, i) => add(monday(S.date), i)).map((d, i) => `<button data-go="${d}" aria-pressed="${d === S.date}" class="${d === now() ? 'today' : ''}">${DAYS()[i]}<small>${D(d).getUTCDate()}</small></button>`).join('')}</div>`;
+
+function coverLine(i, d) {
+  return i.staff.filter((s) => isOut(s, d)).map((s) => {
+    const c = (i.cover || {})[s];
+    if (c) return `<p class="cover ok">${esc(t(`${P(c).name} is covering for ${P(s).name}`, `${P(c).name} cubre a ${P(s).name}`))}${c === S.me.id || S.me.admin ? ` <button class="link" data-uncover="${i.id}" data-for="${s}" data-d="${d}">${t('Undo', 'Deshacer')}</button>` : ''}</p>`;
+    return `<div class="cover">${esc(t(`${P(s).name} is out`, `${P(s).name} no estará`))}<br>${s !== S.me.id ? `<button class="btn small" data-cover="${i.id}" data-for="${s}" data-d="${d}">${t('I’ll cover', 'Yo cubro')}</button>` : t('Waiting for someone to cover', 'Esperando a alguien que cubra')}</div>`;
+  }).join('');
+}
+function plan(d) {
+  const l = items(d), th = ((S.d.week.days || {})[d] || {}).theme;
+  return `${th ? `<p class="theme">${esc(th)}</p>` : ''}${l.length ? `<ul class="plan">${l.map((i) => {
+    const mine = i.staff.includes(S.me.id) || Object.values(i.cover || {}).includes(S.me.id);
+    return `<li class="${mine ? 'mine' : ''}"><time>${hm(i.from)}${i.to ? '–' + hm(i.to) : ''}</time><div><button class="edit" data-item="${i.id}" data-d="${d}" aria-label="${esc(t('Edit', 'Editar') + ' ' + ttl(i))}">${esc(ttl(i))}</button>${i.staff.length ? `<div class="who">${esc(names(i.staff))}</div>` : ''}${nte(i) ? `<div class="mute">${esc(nte(i))}</div>` : ''}${coverLine(i, d)}</div></li>`;
+  }).join('')}</ul>` : `<p class="mute">${t('Nothing planned yet.', 'Aún no hay nada planeado.')}</p>`}`;
+}
+function meals(d) {
+  const m = S.d.menu[dow(d)], u = duty(d);
+  return ['snack', 'lunch'].map((k) => { const s = u[k], out = s && isOut(s, d); return `<div class="meal"><b>${MEAL[k]()}</b><span>${esc(t(m[k], m[k + 'Es'] || m[k]))}</span><div class="duty">${s ? `<span class="${out ? 'open' : ''}">${esc(out ? t(`${P(s).name} is out, needs someone`, `${P(s).name} no estará, falta alguien`) : t(`Duty: ${P(s).name}`, `Turno: ${P(s).name}`))}</span>${out && s !== S.me.id ? `<button class="btn small" data-take="${k}" data-d="${d}">${t('I’ll take it', 'Yo lo hago')}</button>` : ''}<button class="link" data-duty="${k}" data-d="${d}">${t('Change', 'Cambiar')}</button>` : `<button class="btn small" data-take="${k}" data-d="${d}">${t('I’ll take it', 'Yo lo hago')}</button><button class="link" data-duty="${k}" data-d="${d}">${t('Assign', 'Asignar')}</button>`}</div></div>`; }).join('');
+}
+
+// ---------- pages
+function today() {
+  const d = schoolDay(), c = tally(d), g = gaps(d), out = outOn(d), sat = add(monday(now()), 5), hs = sat >= now() ? S.d.harmony.list.filter((h) => h.date === sat) : [];
+  const pins = S.d.posts.filter((p) => p.pin), last = pins.length ? pins : S.d.posts.slice(-1);
+  return `<main>
+  <div class="hero"><div><h1>${cap(fmt(d, { weekday: 'long' }))}</h1><p class="mute">${d === now() ? '' : t('Next school day, ', 'Próximo día de clases, ')}${fmt(d, { month: 'long', day: 'numeric' })}</p>
+  <p class="count"><b>${c.here}</b> ${t('of', 'de')} <b>${c.all}</b> ${t('children here', 'niños presentes')}${c.absent ? `, ${c.absent} ${t('absent', c.absent > 1 ? 'ausentes' : 'ausente')}` : ''}</p>
+  <a class="btn main" href="#kids">${t('Take attendance', 'Pasar lista')}</a></div>${spiral(c.here, c.all)}</div>
+  ${g.length ? `<div class="alert"><h3>${t('Needs cover', 'Falta quien cubra')}</h3><ul>${g.map((x) => `<li><span>${esc(x.i ? `${hm(x.i.from)} ${ttl(x.i)}` : t(`${MEAL[x.m]()} duty`, `Turno de ${MEAL[x.m]().toLowerCase()}`))}<br><span class="mute">${esc(t(`${P(x.s).name} is out`, `${P(x.s).name} no estará`))}</span></span>${x.s === S.me.id ? '' : x.i ? `<button class="btn small" data-cover="${x.i.id}" data-for="${x.s}" data-d="${d}">${t('I’ll cover', 'Yo cubro')}</button>` : `<button class="btn small" data-take="${x.m}" data-d="${d}">${t('I’ll take it', 'Yo lo hago')}</button>`}</li>`).join('')}</ul></div>` : ''}
+  <section><div class="head"><h2>${t('The day', 'El día')}</h2></div>${plan(d)}</section>
+  <section><div class="head"><h2>${t('Menu and duty', 'Menú y turnos')}</h2><button class="link" data-menu="${d}">${t('Edit menu', 'Editar menú')}</button></div>${meals(d)}</section>
+  <section><div class="head"><h2>${t('Who’s out', 'Quién no estará')}</h2><button class="btn small" data-out>${t('I’ll be out', 'No estaré')}</button></div><p>${out.length ? esc(names(out.map((p) => p.id))) : t('Everyone is in today.', 'Hoy están todos.')}</p></section>
+  ${hs.length ? `<section><h2>${t('Saturday at Harmony', 'Sábado en Harmony')}</h2><p style="margin-top:8px">${hs.reduce((n, h) => n + h.spots, 0)} ${t('spots booked for', 'cupos reservados para el')} ${md(sat)}: ${esc(hs.map((h) => h.name).join(', '))}</p><button class="link" data-sat="${sat}">${t('See sign-ups', 'Ver inscripciones')}</button></section>` : ''}
+  ${last.length ? `<section><div class="head"><h2>${t('Team notes', 'Notas del equipo')}</h2><a href="#messages/all">${t('See all', 'Ver todas')}</a></div>${last.map((p) => `<p style="white-space:pre-wrap">${esc(p.text)}</p><p class="mute">${esc(P(p.by).name)}, ${at(p.at)}</p>`).join('')}</section>` : ''}</main>`;
+}
+
+function kidRow(k, d) {
+  const m = mark(k, d), sub = [allergy(k), medical(k)];
+  if (k.harmony) { sub.length = 0; sub.push(`${k.spots} ${t(k.spots > 1 ? 'spots' : 'spot', k.spots > 1 ? 'cupos' : 'cupo')}${k.paid === true ? t(', paid', ', pagado') : k.paid === false ? t(', not paid yet', ', sin pagar') : ''}`); if (k.photos === 'no') sub.push(`<span class="al">${t('No photos', 'Sin fotos')}</span>`); if (k.note) sub.push(esc(k.note)); }
+  else { if (k.lunch === true) sub.push(t('School lunch', 'Almuerzo de la escuela')); if (k.lunch === false) sub.push(t('Brings lunch', 'Trae almuerzo')); if (k.diet) sub.push(esc(k.diet)); }
+  const tags = [!k.harmony && !k.also && k.first === d && t('First day', 'Primer día'), !k.harmony && !k.also && k.last === d && t('Last day', 'Último día'), k.added && t('Added', 'Agregado'), k.extra && t('Extra day', 'Día extra'), k.also && t('Not on the list', 'No está en la lista')].filter(Boolean);
+  return `<li class="kid"><button class="info" data-kid="${esc(k.id)}"><span class="nm">${esc(k.name)}${tags.map((x) => `<span class="tag">${x}</span>`).join('')}</span><span class="sub">${sub.filter(Boolean).join('<br>')}</span></button><span class="mk">${['here', 'absent'].map((s) => `<button class="${s}" data-mark="${s}" data-id="${esc(m && !marksOn(d)[k.id] ? k.alt : k.id)}" data-n="${esc(k.name)}" aria-pressed="${m?.s === s}" aria-label="${esc(k.name)}: ${s === 'here' ? t('here', 'presente') : t('absent', 'ausente')}">${s === 'here' ? t('Here', 'Presente') : t('Absent', 'Ausente')}</button>`).join('')}</span></li>`;
+}
+const grpName = (g) => (g ? t('Ages ', 'Edades ') + g : t('Age group not known', 'Grupo no conocido'));
+function freshness() {
+  const u = S.d.roster.updated; if (!u) return `<p class="note bad">${t('The enrollment list isn’t connected right now. Add children by hand below.', 'La lista de inscripción no está conectada. Agrega a los niños a mano.')}</p>`;
+  const old = Date.now() - Date.parse(u) > 36 * 36e5;
+  return `<p class="${old ? 'note bad' : 'mute'}" style="margin-top:14px">${t('Enrollment list updated', 'Lista de inscripción actualizada')} ${at(Date.parse(u))}.${old ? ' ' + t('Newer sign-ups may be missing. If a child isn’t here, add them.', 'Pueden faltar inscripciones recientes. Si falta un niño, agrégalo.') : ''}</p>`;
+}
+function kids() {
+  const d = S.date, sat = dow(d) === 5, { known, ask } = kidsOn(d), c = tally(d);
+  const head = `<div class="head"><h1>${t('Children', 'Niños')}</h1><div class="seg"><button data-kv="day" aria-pressed="${S.kidsView === 'day'}">${t('Day', 'Día')}</button><button data-kv="week" aria-pressed="${S.kidsView === 'week'}">${t('Week', 'Semana')}</button></div></div>${weekNav()}`;
+  if (S.kidsView === 'week') return `<main>${head}${kidsWeek()}${freshness()}</main>`;
+  const groups = sat ? [['', known]] : ['1–5', '6–9', '10–13', ''].map((g) => [g, known.filter((k) => (k.group || '') === g)]);
+  return `<main>${head}${dayStrip(6)}
+  ${sat ? `<section style="margin-top:20px"><h2>${t('Saturday at Harmony', 'Sábado en Harmony')}</h2><p class="mute" style="margin-top:4px">${t('8:30 to 11:30 am, behind La Ventanita. Names are who made the booking.', 'De 8:30 a 11:30 am, detrás de La Ventanita. El nombre es de quien hizo la reserva.')}</p></section>` : ''}
+  <p class="count" style="margin-top:18px">${long(d)}. <b>${c.here}</b> ${t('here', 'presentes')}, <b>${c.absent}</b> ${t('absent', 'ausentes')}, <b>${c.all - c.here - c.absent}</b> ${t('to mark', 'por marcar')}</p>
+  <button class="btn main" data-addkid>${t('Add a child', 'Agregar un niño')}</button>
+  ${groups.filter(([, l]) => l.length).map(([g, l]) => `<div class="grp">${sat ? '' : `<div class="head"><h2>${grpName(g)}</h2><span class="mute">${l.length}</span></div>`}<ul>${l.map((k) => kidRow(k, d)).join('')}</ul></div>`).join('')}
+  ${known.length ? '' : `<p class="note">${sat ? t('No sign-ups for this Saturday yet.', 'Aún no hay inscripciones para este sábado.') : t('No children are listed for this day.', 'No hay niños en la lista para este día.')}</p>`}
+  ${ask.length ? `<div class="grp"><div class="head"><h2>${t('Days not confirmed', 'Días sin confirmar')}</h2><span class="mute">${ask.length}</span></div><p class="mute" style="margin-top:6px">${t('Enrolled this week, but we don’t know which days. Mark them if they come.', 'Inscritos esta semana, pero no sabemos qué días. Márcalos si vienen.')}</p><ul>${ask.map((k) => kidRow(k, d)).join('')}</ul></div>` : ''}
+  ${sat ? `<p class="mute" style="margin-top:14px">${S.d.harmony.updated ? t('Wix sign-ups as of ', 'Inscripciones de Wix al ') + at(Date.parse(S.d.harmony.updated)) : t('Wix sign-ups aren’t connected yet.', 'Las inscripciones de Wix aún no están conectadas.')}</p>` : freshness()}</main>`;
+}
+function kidsWeek() {
+  const ds = [0, 1, 2, 3, 4].map((i) => add(monday(S.date), i)), per = ds.map(kidsOn), all = new Map();
+  per.forEach((x) => [...x.known, ...x.ask].forEach((k) => all.has(k.id) || all.set(k.id, k)));
+  const cell = (k, i) => { const x = per[i].known.find((y) => y.id === k.id) || per[i].ask.find((y) => y.id === k.id); if (!x) return ''; const m = mark(x, ds[i]); if (m) return m.s === 'here' ? `<span class="dot here" role="img" aria-label="${t('Here', 'Presente')}"></span>` : `<span class="dot absent" role="img" aria-label="${t('Absent', 'Ausente')}">✕</span>`; return per[i].known.includes(x) ? `<span class="dot" role="img" aria-label="${t('Expected', 'Esperado')}"></span>` : '?'; };
+  return `<div class="tbl"><table><thead><tr><th></th>${ds.map((d, i) => `<th scope="col">${DAYS()[i]}<b>${per[i].known.length}</b></th>`).join('')}</tr></thead><tbody>${['1–5', '6–9', '10–13', ''].map((g) => { const l = [...all.values()].filter((k) => (k.group || '') === g).sort(byName); return l.length ? `<tr class="g"><th colspan="6">${grpName(g)}</th></tr>${l.map((k) => `<tr><td>${esc(k.name)}${k.allergies && k.allergies !== 'none' ? `<br><span class="al" style="font-size:15px">${esc(k.allergies)}</span>` : ''}</td>${ds.map((d, i) => `<td>${cell(k, i)}</td>`).join('')}</tr>`).join('')}` : ''; }).join('')}</tbody></table></div>${all.size ? '' : `<p class="note">${t('No children are listed for this week.', 'No hay niños en la lista para esta semana.')}</p>`}
+  <div class="key"><span><span class="dot"></span> ${t('Expected', 'Esperado')}</span><span><span class="dot here"></span> ${t('Here', 'Presente')}</span><span><span class="dot absent">✕</span> ${t('Absent', 'Ausente')}</span><span>? ${t('Days not confirmed', 'Días sin confirmar')}</span></div>`;
+}
+
+const wide = matchMedia('(min-width:1060px)');
+function week() {
+  const m = monday(S.date), ds = [0, 1, 2, 3, 4].map((i) => add(m, i)); if (dow(S.date) > 4) S.date = ds[4];
+  const show = wide.matches ? ds : [S.date], empty = !ds.some((d) => items(d).length), longDay = m >= '2027-01-04' && m <= '2027-03-15';
+  return `<main class="wide week"><h1>${t('Week', 'Semana')}</h1>${weekNav()}${dayStrip(5)}
+  ${empty ? `<p class="note">${t('This week has no schedule yet.', 'Esta semana aún no tiene horario.')} ${longDay ? t('Hours are 9:00 to 2:30 this week, so check the times after copying.', 'Esta semana el horario es de 9:00 a 2:30, revisa las horas después de copiar.') : ''}<br><button class="btn small" style="margin-top:8px" data-copyweek="${m}">${t('Copy the last schedule', 'Copiar el último horario')}</button></p>` : ''}
+  <div class="cols">${show.map((d) => { const out = outOn(d); return `<div class="col"><div class="phone-hide"><h2>${cap(fmt(d, { weekday: 'long' }))}</h2><p class="mute">${md(d)}${d === now() ? t(', today', ', hoy') : ''}</p></div>
+  ${out.length ? `<p class="note bad">${t('Out: ', 'No estarán: ')}${esc(names(out.map((p) => p.id)))}</p>` : ''}
+  <div style="margin-top:14px">${plan(d)}</div><button class="link" data-item="" data-d="${d}">${t('Add to schedule', 'Agregar al horario')}</button>
+  <div style="margin-top:22px"><h2>${t('Menu and duty', 'Menú y turnos')}</h2>${meals(d)}<button class="link" data-menu="${d}">${t('Edit menu', 'Editar menú')}</button></div></div>`; }).join('')}</div>
+  ${S.d.week.edited ? `<p class="mute" style="margin-top:22px">${t('Schedule last changed by', 'Último cambio por')} ${esc(P(S.d.week.edited.by).name)}, ${at(S.d.week.edited.at)}</p>` : ''}</main>`;
+}
+
+const unread = () => Object.values(S.d.threads).reduce((n, x) => n + (x.unread || 0), 0);
+const av = (p) => `<span class="av" aria-hidden="true">${esc(p.name[0] || '?')}</span>`;
+function messages(who) {
+  if (who === 'all') return board();
+  if (who) return chat(who);
+  const T = S.d.threads, l = S.d.staff.filter((p) => p.id !== S.me.id).sort((a, b) => ((T[b.id] || {}).at || 0) - ((T[a.id] || {}).at || 0) || byName(a, b)), lp = S.d.posts.at(-1);
+  return `<main><h1>${t('Messages', 'Mensajes')}</h1><ul class="list" style="margin-top:14px"><li><a class="row" href="#messages/all"><span class="av all" aria-hidden="true">★</span><span class="g1"><b>${t('Team notes', 'Notas del equipo')}</b><span class="sub">${lp ? esc(P(lp.by).name + ': ' + lp.text) : t('Post something everyone will see', 'Publica algo que todos verán')}</span></span></a></li>
+  ${l.map((p) => { const x = T[p.id]; return `<li><a class="row ${x?.unread ? 'un' : ''}" href="#messages/${esc(p.id)}">${av(p)}<span class="g1"><b>${esc(p.name)}</b><span class="sub">${x ? esc((x.by === S.me.id ? t('You: ', 'Tú: ') : '') + x.last) : esc(t(p.role, p.roleEs || p.role))}</span></span>${x?.unread ? `<span class="n">${x.unread}</span>` : ''}</a></li>`; }).join('')}</ul></main>`;
+}
+function chat(id) {
+  const p = P(id), l = S.chatWith === id ? S.chat : null;
+  return `<main><a href="#messages">${t('All messages', 'Todos los mensajes')}</a><h1 style="margin-top:10px">${esc(p.name)}</h1>${p.joined ? '' : `<p class="mute">${t('Hasn’t joined the site yet. They’ll see your messages once they do.', 'Aún no ha entrado al sitio. Verá tus mensajes cuando lo haga.')}</p>`}
+  <div class="chat" id="chat">${!l ? `<p class="mute">${t('Opening…', 'Abriendo…')}</p>` : l.length ? l.map((m) => `<div class="msg ${m.by === S.me.id ? 'me' : ''}">${esc(m.text)}<time>${at(m.at)}</time></div>`).join('') : `<p class="mute">${t(`Say hello. Only you and ${esc(p.name)} see this chat on the site.`, `Saluda. Solo tú y ${esc(p.name)} ven este chat en el sitio.`)}</p>`}</div></main>
+  <div class="send"><form data-form="dm" data-to="${esc(id)}"><textarea name="text" rows="1" maxlength="1500" aria-label="${t('Message', 'Mensaje')}" placeholder="${t('Message', 'Mensaje')} ${esc(p.name)}"></textarea><button class="btn main">${t('Send', 'Enviar')}</button></form></div>`;
+}
+function board() {
+  const l = [...S.d.posts].reverse().sort((a, b) => b.pin - a.pin), rm = (x) => (x.by === S.me.id || S.me.admin ? `<button class="link" data-rmpost="${x.id}">${t('Delete', 'Borrar')}</button>` : '');
+  return `<main><a href="#messages">${t('All messages', 'Todos los mensajes')}</a><h1 style="margin-top:10px">${t('Team notes', 'Notas del equipo')}</h1><p class="mute">${t('Everyone on the team sees these.', 'Todo el equipo las ve.')}</p>
+  <form data-form="post" style="margin-top:14px"><textarea name="text" rows="3" maxlength="1500" aria-label="${t('Note', 'Nota')}" placeholder="${t('Share something with the team', 'Comparte algo con el equipo')}"></textarea><button class="btn main" style="margin-top:8px">${t('Post note', 'Publicar nota')}</button></form>
+  ${l.map((p) => `<div class="post"><p class="mute">${esc(P(p.by).name)}, ${at(p.at)}${p.pin ? `<span class="tag">${t('Pinned', 'Fijada')}</span>` : ''}</p><p class="txt">${esc(p.text)}</p>${p.replies.map((r) => `<div class="re"><p class="mute">${esc(P(r.by).name)}, ${at(r.at)}</p>${esc(r.text)} ${rm(r)}</div>`).join('')}<div class="act"><button class="link" data-reply="${p.id}">${t('Reply', 'Responder')}</button>${S.me.admin ? `<button class="link" data-pin="${p.id}" data-v="${p.pin ? '' : 1}">${p.pin ? t('Unpin', 'Desfijar') : t('Pin', 'Fijar')}</button>` : ''}${rm(p)}</div></div>`).join('')}</main>`;
+}
+
+function team() {
+  const up = S.d.absences.filter((a) => a.to >= now() && !P(a.staff).gone).sort((a, b) => a.from.localeCompare(b.from)), rev = S.me.admin ? S.d.added.filter((a) => !a.ok) : [];
+  return `<main><h1>${t('Team', 'Equipo')}</h1>
+  <section style="margin-top:20px"><div class="head"><h2>${t('Who’s out', 'Quién no estará')}</h2><button class="btn main" data-out>${t('I’ll be out', 'No estaré')}</button></div>${up.length ? `<ul class="list">${up.map((a) => `<li class="row"><span class="g1"><b>${esc(P(a.staff).name)}</b><span class="mute">${cap(fmt(a.from, { weekday: 'short' }))} ${md(a.from)}${a.to !== a.from ? ` – ${fmt(a.to, { weekday: 'short' })} ${md(a.to)}` : ''}${a.note ? '<br>' + esc(a.note) : ''}</span></span>${a.staff === S.me.id || S.me.admin ? `<button class="link" data-outcancel="${a.id}">${t('Cancel', 'Cancelar')}</button>` : ''}</li>`).join('')}</ul>` : `<p class="mute">${t('No one has planned days off.', 'Nadie tiene ausencias planeadas.')}</p>`}</section>
+  ${rev.length ? `<section><h2>${t('Children added by teachers', 'Niños agregados por docentes')}</h2><p class="mute">${t('Check these against enrollment, then mark them done.', 'Compáralos con la inscripción y márcalos como listos.')}</p><ul class="list">${rev.map((a) => `<li class="row"><span class="g1"><b>${esc(a.name)}</b><span class="mute">${a.group ? grpName(a.group) + ', ' : ''}${md(a.from)}${a.to !== a.from ? ' – ' + md(a.to) : ''} (${a.wd.map((w) => DAYS()[w]).join(', ')})<br>${t('Added by', 'Agregado por')} ${esc(P(a.by).name)}${a.note ? '. ' + esc(a.note) : ''}</span></span><button class="btn small" data-okkid="${a.id}">${t('Done', 'Listo')}</button></li>`).join('')}</ul></section>` : ''}
+  <section><div class="head"><h2>${t('Teachers', 'Docentes')}</h2>${S.me.admin ? `<button class="btn small" data-staff="">${t('Add a teacher', 'Agregar docente')}</button>` : ''}</div><ul class="list">${[...S.d.staff].sort(byName).map((p) => `<li><div class="row">${av(p)}<span class="g1"><b>${esc(p.name)}${p.id === S.me.id ? ` <span class="tag">${t('You', 'Tú')}</span>` : ''}</b><span class="mute">${esc(t(p.role, p.roleEs || p.role))}${S.me.admin && !p.joined ? `<br>${p.invited ? t('Link sent, not joined yet', 'Enlace creado, aún no entra') : t('Not invited yet', 'Sin invitar')}` : ''}</span></span></div>
+  <div class="acts">${p.id !== S.me.id ? `<a class="btn small" style="text-decoration:none" href="#messages/${esc(p.id)}">${t('Message', 'Mensaje')}</a>` : ''}${p.phone && p.id !== S.me.id ? `<a class="btn small" style="text-decoration:none" target="_blank" rel="noopener" href="https://wa.me/${p.phone.slice(1)}">WhatsApp</a>` : ''}${S.me.admin ? `${p.id !== S.me.id ? `<button class="btn small" data-invite="${p.id}">${p.joined ? t('New sign-in link', 'Nuevo enlace') : t('Invite', 'Invitar')}</button>` : ''}<button class="btn small" data-staff="${p.id}">${t('Edit', 'Editar')}</button>` : ''}</div></li>`).join('')}</ul></section>
+  <section><h2>${t('Your details', 'Tus datos')}</h2><form data-form="phone"><label>${t('WhatsApp number', 'Número de WhatsApp')} <span class="hint">${t('optional, the team can see it', 'opcional, el equipo lo ve')}</span><input name="phone" type="tel" autocomplete="tel" value="${esc(S.me.phone)}" placeholder="+506 8888 8888"></label><p class="err"></p><div class="foot"><button class="btn">${t('Save number', 'Guardar número')}</button><button type="button" class="btn" data-logout>${t('Sign out', 'Cerrar sesión')}</button></div></form></section></main>`;
+}
+
+const langBtns = () => `<div class="lang" role="group" aria-label="Language / Idioma"><button data-lang="en" aria-pressed="${lang === 'en'}">EN</button><button data-lang="es" aria-pressed="${lang === 'es'}">ES</button></div>`;
+const LOGO = '<img src="/logo.png" alt="Wild Child Nosara" width="760" height="69">';
+const door = (inner) => `<div class="door"><div>${LOGO}${inner}${langBtns()}</div></div>`;
+const signin = () => door(`<h1>${t('Teachers', 'Docentes')}</h1><form data-form="login"><label>${t('First name', 'Nombre')}<input name="name" autocomplete="username" autocapitalize="words" required></label><label>${t('6-number PIN', 'PIN de 6 números')}<input name="pin" type="password" inputmode="numeric" maxlength="6" autocomplete="current-password" required></label><p class="err" role="alert"></p><button class="btn main">${t('Sign in', 'Entrar')}</button></form><p>${t('First time, or forgot your PIN? Ask Lili or Alexandra for your link.', '¿Primera vez o no recuerdas tu PIN? Pide tu enlace a Lili o Alexandra.')}</p>`);
+const joining = () => door(S.joinName === undefined ? `<p>${t('Opening your link…', 'Abriendo tu enlace…')}</p>` : S.joinName ? `<h1>${t('Welcome', 'Te damos la bienvenida')}, ${esc(S.joinName)}</h1><form data-form="join"><p>${t('Choose a PIN. You’ll only need it if you get signed out.', 'Elige un PIN. Solo lo necesitarás si se cierra tu sesión.')}</p><input type="hidden" autocomplete="username" value="${esc(S.joinName)}"><label>${t('6 numbers', '6 números')}<input name="pin" type="password" inputmode="numeric" maxlength="6" autocomplete="new-password" required></label><label>${t('The same 6 numbers again', 'Los mismos 6 números')}<input name="pin2" type="password" inputmode="numeric" maxlength="6" autocomplete="new-password" required></label><p class="err" role="alert"></p><button class="btn main">${t('Start', 'Empezar')}</button></form>` : `<p>${say('invite')}</p><button class="btn main" data-tosignin>${t('Go to sign in', 'Ir a entrar')}</button>`);
+
+const IC = { today: '<circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6l1.5 1.5M16.9 16.9l1.5 1.5M18.4 5.6l-1.5 1.5M7.1 16.9l-1.5 1.5"/>', kids: '<circle cx="8" cy="8" r="3"/><circle cx="17" cy="10" r="2.4"/><path d="M2.5 20c0-4 2.4-6.5 5.5-6.5s5.5 2.5 5.5 6.500M15 15c3.5-.8 6.5 1 6.5 5"/>', week: '<rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M8.5 3v4M15.5 3v4"/>', messages: '<path d="M4 5h16v11H10l-5 4v-4H4z"/>', team: '<path d="M12 21C7 17 3.5 13.8 3.5 9.8 3.5 7 5.6 5 8 5c1.7 0 3.2.9 4 2.400C12.8 5.9 14.3 5 16 5c2.4 0 4.5 2 4.5 4.8 0 4-3.5 7.2-8.5 11.200z"/>' };
+const route = () => { const [v, x] = decodeURIComponent(location.hash.slice(1)).split('/'); return IC[v] ? [v, x] : ['today']; };
+let shown = '';
+function render() {
+  document.documentElement.lang = lang;
+  const app = $('#app');
+  if (S.code) { app.innerHTML = joining(); return; }
+  if (!S.me || !S.d) { app.innerHTML = signin(); document.title = 'Wild Child Teachers'; return; }
+  const [v, x] = route(), key = location.hash, y = scrollY, n = unread();
+  if (v === 'messages' && x && x !== 'all' && (P(x).gone || x === S.me.id)) { location.hash = '#messages'; return; }
+  const keep = [...app.querySelectorAll('form[data-form]')].map((f) => [f.dataset.form, [...f.elements].filter((e) => e.name && e.type !== 'password').map((e) => [e.name, e.value])]), foc = document.activeElement?.name;
+  const L = { today: t('Today', 'Hoy'), kids: t('Children', 'Niños'), week: t('Week', 'Semana'), messages: t('Messages', 'Mensajes'), team: t('Team', 'Equipo') };
+  app.innerHTML = `<header class="top"><div>${LOGO}<nav>${Object.keys(IC).map((k) => `<a href="#${k}" ${k === v ? 'aria-current="page"' : ''}><svg viewBox="0 0 24 24" aria-hidden="true">${IC[k]}</svg>${L[k]}${k === 'messages' && n ? `<span class="n">${n}</span>` : ''}</a>`).join('')}</nav>${langBtns()}</div></header>${{ today, kids, week, messages, team }[v](x)}`;
+  document.title = (n ? `(${n}) ` : '') + L[v] + ' | Wild Child Teachers';
+  if (shown === key) { keep.forEach(([f, vs]) => { const e = $(`form[data-form="${f}"]`, app); if (e) vs.forEach(([k, val]) => { if (e.elements[k]) e.elements[k].value = val; }); }); if (foc) $(`form [name="${foc}"]`, app)?.focus({ preventScroll: true }); scrollTo(0, y); }
+  else { scrollTo(0, v === 'messages' && x && x !== 'all' && S.chatWith === x ? 1e6 : 0); shown = key; }
+}
+
+// ---------- dialogs
+const dlg = $('#dlg');
+function ask(title, body, save, o = {}) {
+  dlg.innerHTML = `<button class="x" data-close aria-label="${t('Close', 'Cerrar')}">×</button><h2>${esc(title)}</h2><form method="dialog">${body}<p class="err" role="alert"></p>${save ? `<div class="foot"><button class="btn main">${esc(o.label || t('Save', 'Guardar'))}</button>${o.extra || ''}</div>` : o.extra ? `<div class="foot">${o.extra}</div>` : ''}</form>`;
+  const f = $('form', dlg);
+  f.onsubmit = async (e) => { e.preventDefault(); if (!save) return; const b = $('.foot .main', f); b.disabled = true; try { const m = await save(new FormData(f), f); dlg.close(); await load(); render(); if (m) toast(m); } catch (x) { $('.err', f).textContent = say(x.message); b.disabled = false; } };
+  if (!dlg.open) dlg.showModal();
+  return f;
+}
+const opt = (v, l, s) => `<option value="${esc(v)}" ${s ? 'selected' : ''}>${esc(l)}</option>`;
+const people = (sel) => [...S.d.staff].sort(byName).map((p) => opt(p.id, p.name, p.id === sel)).join('');
+
+function outForm() {
+  ask(t('I’ll be out', 'No estaré'), `${S.me.admin ? `<label>${t('Who', 'Quién')}<select name="staff">${people(S.me.id)}</select></label>` : ''}<div class="two"><label>${t('First day out', 'Primer día')}<input type="date" name="from" required value="${schoolDay()}"></label><label>${t('Last day out', 'Último día')}<input type="date" name="to" required value="${schoolDay()}"></label></div><label>${t('Note for the team', 'Nota para el equipo')} <span class="hint">${t('optional', 'opcional')}</span><textarea name="note" rows="2" maxlength="300"></textarea></label><p class="hint" style="margin-top:8px">${t('Classes and duties on these days will show as needing cover.', 'Las clases y turnos de esos días aparecerán como pendientes de cubrir.')}</p>`,
+    async (f) => { await api('out', Object.fromEntries(f)); return t('Saved. The team can now see it and offer to cover.', 'Guardado. El equipo ya puede verlo y ofrecerse a cubrir.'); });
+  const a = dlg.querySelector('[name=from]'), b = dlg.querySelector('[name=to]'); a.onchange = () => { if (b.value < a.value) b.value = a.value; };
+}
+function addKidForm() {
+  const d = S.date, sat = dow(d) === 5;
+  const f = ask(t('Add a child', 'Agregar un niño'), `<label>${t('Child’s full name', 'Nombre completo')}<input name="name" list="kl" autocomplete="off" maxlength="120" required><datalist id="kl">${[...S.d.roster.kids].sort(byName).map((k) => `<option value="${esc(k.name)}">`).join('')}</datalist></label><p class="hint" id="found"></p>
+  <div id="newkid"><label ${sat ? 'hidden' : ''}>${t('Age group', 'Grupo de edad')}<select name="group">${opt('', t('Choose', 'Elegir'))}${['1–5', '6–9', '10–13'].map((g) => opt(g, g)).join('')}</select></label><label>${t('Allergies', 'Alergias')}<input name="allergies" maxlength="300" placeholder="${t('Write “none” if the family confirmed there are none', 'Escribe “none” si la familia confirmó que no hay')}"></label><label ${sat ? 'hidden' : ''}>${t('Lunch', 'Almuerzo')}<select name="lunch">${opt('', t('Not sure', 'No sé'))}${opt('y', t('School lunch', 'Almuerzo de la escuela'))}${opt('n', t('Brings lunch', 'Trae almuerzo'))}</select></label><label>${t('Medical info', 'Información médica')} <span class="hint">${t('if any', 'si hay')}</span><input name="medical" maxlength="300"></label><div class="two"><label>${t('Parent’s name', 'Madre o padre')}<input name="parent" maxlength="120"></label><label>${t('Parent’s phone', 'Teléfono')}<input name="phone" type="tel" maxlength="30" placeholder="+506"></label></div></div>
+  <fieldset><legend>${t('When are they coming?', '¿Cuándo viene?')}</legend><label class="ck"><input type="radio" name="when" value="one" checked>${t('Only', 'Solo el')} ${long(d)}</label>${sat ? '' : `<label class="ck"><input type="radio" name="when" value="more">${t('More days', 'Más días')}</label>`}</fieldset>
+  <div id="more" hidden><div class="two"><label>${t('First day', 'Primer día')}<input type="date" name="from" value="${d}"></label><label>${t('Last day', 'Último día')}<input type="date" name="to" value="${add(monday(d), 4) < d ? d : add(monday(d), 4)}"></label></div><fieldset><legend>${t('Days', 'Días')}</legend><div class="cks">${[0, 1, 2, 3, 4].map((i) => `<label class="ck"><input type="checkbox" name="wd" value="${i}" ${i === dow(d) ? 'checked' : ''}>${DAYS()[i]}</label>`).join('')}</div></fieldset></div>
+  <label>${t('Note', 'Nota')} <span class="hint">${t('optional', 'opcional')}</span><input name="note" maxlength="300"></label>`,
+  async (x) => {
+    const r = S.d.roster.kids.find((k) => norm(k.name) === norm(x.get('name'))), more = x.get('when') === 'more', l = x.get('lunch');
+    if (!more && kidsOn(d).known.some((k) => norm(k.name) === norm(x.get('name')))) throw new Error('onlist');
+    const al = (x.get('allergies') || '').trim();
+    await api('addKid', { name: r ? r.name : x.get('name'), ref: r ? r.id : '', group: r ? r.group : x.get('group'), allergies: /^(none|no|ninguna?|nada)\.?$/i.test(al) ? 'none' : al, lunch: l === 'y' ? true : l === 'n' ? false : null, note: x.get('note'), medical: x.get('medical'), parent: x.get('parent'), phone: x.get('phone'), from: more ? x.get('from') : d, to: more ? x.get('to') : d, wd: more ? x.getAll('wd').map(Number) : [dow(d)] });
+    return t(`${x.get('name')} is on the list.`, `${x.get('name')} ya está en la lista.`);
+  }, { label: t('Add child', 'Agregar') });
+  const nm = f.elements.name;
+  nm.oninput = () => { const r = S.d.roster.kids.find((k) => norm(k.name) === norm(nm.value)), on = r && kidsOn(d).known.some((k) => k.id === r.id); $('#newkid', f).hidden = !!r; $('#found', f).textContent = on ? t('Already on the list for this day.', 'Ya está en la lista de este día.') : r ? t('Already enrolled. This adds an extra day for them.', 'Ya tiene inscripción. Esto le agrega un día extra.') : ''; };
+  f.onchange = () => { $('#more', f).hidden = f.elements.when.value !== 'more'; };
+}
+function kidInfo(id) {
+  const { known, ask: a } = kidsOn(S.date), k = [...known, ...a].find((x) => x.id === id); if (!k) return;
+  const m = mark(k, S.date), ad = k.added || k.extra, row = (l, v) => (v ? `<dt>${l}</dt><dd>${v}</dd>` : '');
+  ask(k.name, k.harmony ? `<dl>${row(t('Spots booked', 'Cupos reservados'), k.spots)}${row(t('Their note', 'Su nota'), esc(k.note))}${row(t('Photos', 'Fotos'), { yes: t('Yes, allowed', 'Sí, permitidas'), no: t('No photos', 'Sin fotos') }[k.photos] || t('Not answered', 'Sin respuesta'))}${row(t('Outings', 'Salidas'), { yes: t('Yes, allowed', 'Sí, permitidas'), no: t('Not allowed', 'No permitidas') }[k.outings] || t('Not answered', 'Sin respuesta'))}${m ? row(t('Marked by', 'Marcado por'), `${esc(P(m.by).name)}, ${at(m.at)}`) : ''}</dl>`
+  : `<dl>${row(t('Age group', 'Grupo'), esc(k.group ? grpName(k.group) + (k.age != null ? ` (${k.age})` : '') : ''))}${row(t('Allergies', 'Alergias'), (k.allergies && k.allergies !== 'none' ? `<span class="al">${esc(k.allergies)}</span>` : allergy(k)) || t('None listed by the family', 'La familia no indicó ninguna'))}${row(t('Medical', 'Información médica'), (k.medical && k.medical !== 'none' ? `<span class="al">${esc(k.medical)}</span>` : '') || (k.medical === 'none' ? t('None listed by the family', 'La familia no indicó nada') : t('No medical info on file', 'Sin información médica')))}${row(t('Parents', 'Madre, padre o encargado'), (k.parents || []).map(parentLine).join('<br>') || t('No phone on file', 'Sin teléfono'))}${row(t('Siblings', 'Hermanos'), (k.siblings || []).map(esc).join(', ') || t('None listed', 'Ninguno indicado'))}${row(t('Weeks enrolled', 'Semanas de inscripción'), weeksText(k))}${row(t('Diet', 'Dieta'), esc(k.diet))}${row(t('Lunch', 'Almuerzo'), k.lunch === true ? t('School lunch', 'Almuerzo de la escuela') : k.lunch === false ? t('Brings lunch', 'Trae almuerzo') : t('Not known', 'No se sabe'))}${row(t('Days', 'Días'), k.wd ? k.wd.map((w) => DAYS()[w]).join(', ') : t('Not confirmed', 'Sin confirmar'))}${k.first ? row(t('Stay', 'Estadía'), `${md(k.first)} – ${k.last ? md(k.last) : t('last day not given', 'último día no indicado')}`) : ''}${row(t('Note', 'Nota'), esc(k.note || (k.extra || {}).note))}${ad ? row(t('Added by', 'Agregado por'), `${esc(P(ad.by).name)}, ${at(ad.at)}`) : ''}${m ? row(t('Marked by', 'Marcado por'), `${esc(P(m.by).name)}, ${at(m.at)}`) : ''}</dl>`,
+  null, { extra: ad && (ad.by === S.me.id || S.me.admin) ? `<button type="button" class="btn warn" data-rmkid="${ad.id}">${t('Remove from list', 'Quitar de la lista')}</button>` : '' });
+}
+function itemForm(id, d) {
+  const i = items(d).find((x) => x.id === id) || { staff: [], title: '', es: '', note: '', noteEs: '', from: '', to: '' }, es = lang === 'es';
+  const F = (en, sp, l1, l2) => { const a = `<label>${l1}<input name="${es ? sp : en}" maxlength="300" value="${esc(i[es ? sp : en])}"></label>`, b = `<label>${l2} <span class="hint">${t('optional', 'opcional')}</span><input name="${es ? en : sp}" maxlength="300" value="${esc(i[es ? en : sp])}"></label>`; return a + b; };
+  ask(id ? t('Edit class', 'Editar clase') : t('Add to schedule', 'Agregar al horario'), `<p class="mute">${long(d)}</p><div class="two"><label>${t('Starts', 'Empieza')}<input type="time" name="from" value="${i.from}" required></label><label>${t('Ends', 'Termina')}<input type="time" name="to" value="${i.to}"></label></div>${F('title', 'es', t('Class or activity', 'Clase o actividad'), t('In Spanish', 'En inglés'))}<fieldset><legend>${t('Teachers', 'Docentes')}</legend><div class="cks">${[...S.d.staff].sort(byName).map((p) => `<label class="ck"><input type="checkbox" name="staff" value="${p.id}" ${i.staff.includes(p.id) ? 'checked' : ''}>${esc(p.name)}</label>`).join('')}</div></fieldset>${F('note', 'noteEs', t('Note', 'Nota'), t('Note in Spanish', 'Nota en inglés'))}`,
+  async (f) => { await api('saveItem', { date: d, item: { id: id || '', ...Object.fromEntries(f), staff: f.getAll('staff') } }); return t('Schedule saved.', 'Horario guardado.'); }, { extra: id ? `<button type="button" class="btn warn" data-rmitem="${id}" data-d="${d}">${t('Remove', 'Quitar')}</button>` : '' });
+}
+function menuForm(d) {
+  const m = S.d.menu[dow(d)], wd = fmt(d, { weekday: 'long' }), F = (n, l) => `<label>${l}<textarea name="${n}" rows="2" maxlength="200">${esc(m[n])}</textarea></label>`;
+  ask(t('Menu for ', 'Menú del ') + wd, `${F('snack', t('Snack, English', 'Merienda, inglés'))}${F('snackEs', t('Snack, Spanish', 'Merienda, español'))}${F('lunch', t('Lunch, English', 'Almuerzo, inglés'))}${F('lunchEs', t('Lunch, Spanish', 'Almuerzo, español'))}<fieldset><label class="ck"><input type="radio" name="every" value="" checked>${t('Only ', 'Solo el ')}${md(d)}</label><label class="ck"><input type="radio" name="every" value="1">${t(`Every ${wd}`, `Todos los ${wd.replace(/o$/, 'os')}`)}</label></fieldset>`,
+  async (f) => { await api('menu', { date: d, ...Object.fromEntries(f), every: !!f.get('every') }); return t('Menu saved.', 'Menú guardado.'); });
+}
+function dutyForm(m, d) {
+  const was = duty(d)[m] || '';
+  ask(t(`${MEAL[m]()} duty`, `Turno de ${MEAL[m]().toLowerCase()}`), `<p class="mute">${long(d)}</p><label>${t('Who’s on duty', 'Quién tiene el turno')}<select name="staff">${opt('', t('Nobody yet', 'Nadie todavía'), !was)}${[...S.d.staff].sort(byName).map((p) => opt(p.id, p.name + (isOut(p.id, d) ? t(' (out)', ' (no estará)') : ''), p.id === was)).join('')}</select></label>`,
+  async (f) => { await api('duty', { date: d, meal: m, staff: f.get('staff') || null, was }); return t('Duty saved.', 'Turno guardado.'); });
+}
+function staffForm(id) {
+  const p = id ? P(id) : { name: '', role: '', admin: false };
+  ask(id ? p.name : t('Add a teacher', 'Agregar docente'), `<label>${t('First name', 'Nombre')}<input name="name" maxlength="60" required value="${esc(p.name)}"></label><label>${t('What they teach', 'Qué enseña')}<input name="role" maxlength="120" value="${esc(p.role)}"></label><label class="ck" style="margin-top:14px"><input type="checkbox" name="admin" ${p.admin ? 'checked' : ''}>${t('Can manage teachers and see all sign-ups', 'Puede administrar docentes')}</label>`,
+  async (f) => { await api('staffSave', { id: id || '', name: f.get('name'), role: f.get('role'), admin: !!f.get('admin') }); return id ? t('Saved.', 'Guardado.') : t('Added. Tap Invite to send their link.', 'Agregado. Toca Invitar para enviar su enlace.'); },
+  { extra: id && id !== S.me.id ? `<button type="button" class="btn warn" data-rmstaff="${id}">${t('Remove teacher', 'Quitar docente')}</button>` : '' });
+}
+async function invite(id) {
+  try {
+    const { code } = await api('invite', { id }), url = `${location.origin}/#join=${code}`, p = P(id);
+    const msg = t(`Hi ${p.name}! Here's your link to the Wild Child teachers' site: ${url}\nIt works once and for 7 days. Open it and choose a PIN.`, `¡Hola ${p.name}! Este es tu enlace al sitio de docentes de Wild Child: ${url}\nFunciona una sola vez, durante 7 días. Ábrelo y elige un PIN.`);
+    ask(t('Link for ', 'Enlace para ') + p.name, `<p style="margin-top:10px">${t(`Send this only to ${esc(p.name)}. It works once, for 7 days.`, `Envíalo solo a ${esc(p.name)}. Funciona una vez, durante 7 días.`)}</p><label>${t('Message', 'Mensaje')}<textarea id="inv" rows="5" readonly>${esc(msg)}</textarea></label>`, null, { extra: `<a class="btn main" style="text-decoration:none" target="_blank" rel="noopener" href="https://wa.me/${p.phone ? p.phone.slice(1) : ''}?text=${encodeURIComponent(msg)}">${t('Send on WhatsApp', 'Enviar por WhatsApp')}</a><button type="button" class="btn" data-copy>${t('Copy', 'Copiar')}</button>` });
+    load().then(render);
+  } catch (e) { toast(say(e.message)); }
+}
+function pastWeeks() {
+  const cur = monday(now()), start = monday([...S.d.roster.kids.map((k) => k.first), add(cur, -7)].filter((d) => d >= '2026-08-01').sort()[0] || add(cur, -7)), l = [];
+  for (let m = add(cur, -7); m >= start && l.length < 60; m = add(m, -7)) l.push(m);
+  ask(t('Past weeks', 'Semanas pasadas'), `<ul class="list" style="margin-top:10px">${l.map((m) => `<li><button type="button" class="row" style="border:0;background:none;text-align:left" data-go="${m}"><b>${md(m)} – ${md(add(m, 4))}${m.slice(0, 4) !== cur.slice(0, 4) ? ', ' + m.slice(0, 4) : ''}</b></button></li>`).join('')}</ul>`, null);
+}
+const sure = (q, label, run) => { ask(q, '', async () => run(), { label }); };
+
+// ---------- taps
+document.addEventListener('click', async (e) => {
+  const b = e.target.closest('button,[data-close]'); if (!b) return; const x = b.dataset;
+  if ('close' in x) return dlg.close();
+  if (x.lang) { lang = x.lang; store.setItem('wc-lang', lang); return render(); }
+  if ('tosignin' in x) { S.code = null; return render(); }
+  if (x.go) { if (dlg.open) dlg.close(); return go(x.go); }
+  if ('past' in x) return pastWeeks();
+  if (x.sat) { S.kidsView = 'day'; location.hash = '#kids'; return go(x.sat); }
+  if (x.kv) { S.kidsView = x.kv; return render(); }
+  if (x.mark) {
+    const d = S.date, day = ((S.d.week.marks ||= {})[d] ||= {}), was = day[x.id], status = was?.s === x.mark ? null : x.mark;
+    if (status) day[x.id] = { s: status, name: x.n, by: S.me.id, at: Date.now() }; else delete day[x.id];
+    seq++; render(); $(`[data-mark="${x.mark}"][data-id="${CSS.escape(x.id)}"]`)?.focus({ preventScroll: true });
+    try { await api('mark', { date: d, kid: x.id, name: x.n, status }); } catch (err) { if (was) day[x.id] = was; else delete day[x.id]; toast(say(err.message)); if (S.d) render(); }
+    return;
+  }
+  if ('addkid' in x) return addKidForm();
+  if (x.kid) return kidInfo(x.kid);
+  if (x.rmkid) return sure(t('Remove this child from the list?', '¿Quitar a este niño de la lista?'), t('Remove', 'Quitar'), () => api('removeKid', { id: x.rmkid }).then(() => t('Removed.', 'Quitado.')));
+  if (x.okkid) return act('okKid', { id: x.okkid }, t('Marked done.', 'Listo.'));
+  if ('out' in x) return outForm();
+  if (x.outcancel) return sure(t('Cancel this time off?', '¿Cancelar esta ausencia?'), t('Yes, cancel it', 'Sí, cancelar'), () => api('outCancel', { id: x.outcancel }).then(() => t('Time off cancelled.', 'Ausencia cancelada.')));
+  if (x.cover) return act('cover', { date: x.d, id: x.cover, for: x.for, staff: S.me.id }, t('Thank you. The team can see you’re covering.', 'Gracias. El equipo ya ve que cubres.'));
+  if (x.uncover) return act('cover', { date: x.d, id: x.uncover, for: x.for, staff: null });
+  if (x.take) return act('duty', { date: x.d, meal: x.take, staff: S.me.id, was: duty(x.d)[x.take] || null }, t('You’re on duty.', 'El turno es tuyo.'));
+  if (x.duty) return dutyForm(x.duty, x.d);
+  if (x.menu) return menuForm(x.menu);
+  if (x.rmitem) return sure(t('Remove this class from the schedule?', '¿Quitar esta clase del horario?'), t('Remove', 'Quitar'), () => api('removeItem', { date: x.d, id: x.rmitem }).then(() => t('Removed.', 'Quitado.')));
+  if ('item' in x) return itemForm(x.item, x.d);
+  if (x.copyweek) return act('copyWeek', { to: x.copyweek }, t('Schedule copied. Tap any class to change it.', 'Horario copiado. Toca una clase para cambiarla.'));
+  if (x.reply) return ask(t('Reply', 'Responder'), `<label>${t('Your reply', 'Tu respuesta')}<textarea name="text" rows="3" maxlength="1500"></textarea></label>`, async (f) => { await api('post', { to: x.reply, text: f.get('text') }); }, { label: t('Reply', 'Responder') });
+  if (x.rmpost) return sure(t('Delete this note?', '¿Borrar esta nota?'), t('Delete', 'Borrar'), () => api('postRemove', { id: x.rmpost }).then(() => t('Deleted.', 'Borrada.')));
+  if (x.pin) return act('postPin', { id: x.pin, pin: !!x.v });
+  if ('staff' in x) return staffForm(x.staff);
+  if (x.invite) return invite(x.invite);
+  if (x.rmstaff) return sure(t(`Remove ${P(x.rmstaff).name}? They’ll be signed out.`, `¿Quitar a ${P(x.rmstaff).name}? Se cerrará su sesión.`), t('Remove teacher', 'Quitar docente'), () => api('staffRemove', { id: x.rmstaff }).then(() => t('Removed.', 'Quitado.')));
+  if ('copy' in x) { const a = $('#inv'); try { await navigator.clipboard.writeText(a.value); } catch { a.select(); document.execCommand('copy'); } b.textContent = t('Copied', 'Copiado'); return; }
+  if ('logout' in x) { await api('logout').catch(() => {}); S.me = S.d = null; location.hash = ''; render(); }
+});
+document.addEventListener('submit', async (e) => {
+  const f = e.target, k = f.dataset.form; if (!k) return; e.preventDefault();
+  const v = Object.fromEntries(new FormData(f)), err = $('.err', f), btn = $('button.main,button', f); if (btn.disabled) return; btn.disabled = true; if (err) err.textContent = '';
+  try {
+    if (k === 'login') { await api('login', v); await load(); render(); }
+    if (k === 'join') {
+      if (v.pin !== v.pin2) { err.textContent = t('The two PINs don’t match.', 'Los PIN no coinciden.'); return; }
+      await api('join', { code: S.code, pin: v.pin }); S.code = null; await load(); render();
+    }
+    if (k === 'post') { await api('post', v); f.reset(); await load(); render(); toast(t('Posted.', 'Publicada.')); }
+    if (k === 'phone') { await api('phone', v); await load(); render(); toast(t('Number saved.', 'Número guardado.')); }
+    if (k === 'dm' && v.text.trim()) { const r = await api('dmSend', { to: f.dataset.to, text: v.text }); S.chat = r.list; S.chatWith = f.dataset.to; f.reset(); render(); scrollTo(0, 1e6); load().catch(() => {}); }
+  } catch (x) { if (err) err.textContent = say(x.message); else toast(say(x.message)); }
+  finally { btn.disabled = false; }
+});
+document.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey && e.target.closest('[data-form=dm]') && matchMedia('(hover:hover)').matches) { e.preventDefault(); e.target.form.requestSubmit(); } });
+dlg.addEventListener('click', (e) => { if (e.target === dlg) { const r = dlg.getBoundingClientRect(); if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) dlg.close(); } });
+
+async function openChat() {
+  const [v, x] = route(); if (!S.me || !S.d || v !== 'messages' || !x || x === 'all' || P(x).gone) return;
+  try { const r = await api('dmOpen', { with: x }); if (route()[1] !== x) return; const fresh = S.chatWith !== x || r.list.length !== S.chat.length; S.chat = r.list; S.chatWith = x; if (S.d.threads[x]) S.d.threads[x].unread = 0; if (fresh) { render(); scrollTo(0, 1e6); } } catch {}
+}
+addEventListener('hashchange', () => { const j = location.hash.match(/^#join=(.+)/); if (j) return boot(); if (route()[0] === 'week' && dow(S.date) > 4) S.date = add(monday(S.date), 4); render(); openChat(); });
+wide.addEventListener('change', () => S.d && render());
+const quiet = () => !document.hidden && S.me && !dlg.open;
+setInterval(() => { if (quiet()) load().then(() => { if (!dlg.open) render(); }).catch(() => {}); }, 90e3);
+setInterval(() => { if (quiet()) openChat(); }, 15e3);
+document.addEventListener('visibilitychange', () => { if (quiet()) { load().then(() => { if (!dlg.open) render(); openChat(); }).catch(() => {}); } });
+
+async function boot() {
+  const j = location.hash.match(/^#join=([\w-]+)/);
+  if (j) { S.code = j[1]; history.replaceState(null, '', '/'); render(); try { S.joinName = (await api('joinInfo', { code: S.code })).name; } catch { S.joinName = ''; } return render(); }
+  try { const { me } = await api('session'); if (me) { await load(); } } catch (e) { if (e.message !== 'signin') toast(t('Couldn’t load. Check your connection and refresh.', 'No se pudo cargar. Revisa tu conexión y actualiza.')); }
+  render(); openChat();
+}
+boot();
