@@ -4,7 +4,7 @@ import { read, update } from '../lib/store.js';
 import { roster, lunchFix } from '../lib/roster.js';
 import { harmony } from '../lib/harmony.js';
 import { pushReady, cleanSub, addSub, dropSub, notify, tell, DUTY, dayName, hm } from '../lib/push.js';
-import { STAFF, MENU, WEEKS, NEW_PEOPLE, NEW_PEOPLE_2, GONE, COLORS, colorOf, photoOf, ROLES, DUTY_RULES, isOldRule } from '../lib/seed.js';
+import { STAFF, MENU, WEEKS, NEW_PEOPLE, NEW_PEOPLE_2, NEW_PEOPLE_3, GONE, STANDING, COLORS, colorOf, photoOf, ROLES, DUTY_RULES, isOldRule } from '../lib/seed.js';
 
 class Bad extends Error { constructor(code, status = 400) { super(code); this.status = status; } }
 const COOKIE = 'wct', KEEP = 390 * 864e5;
@@ -49,6 +49,7 @@ function withNew(d) {
   if (d.merged < 2) { for (const id of NEW_PEOPLE) { const p = d.people.find((x) => x.id === id), n = STAFF.people.find((x) => x.id === id); if (p && /^Kitchen:/.test(p.role)) { p.role = n.role; p.roleEs = n.roleEs; } } d.merged = 2; }
   if (d.merged < 3) { for (const id of NEW_PEOPLE_2) { const p = STAFF.people.find((x) => x.id === id); if (!d.people.some((x) => x.id === id || norm(x.name) === norm(p.name))) d.people.push(structuredClone(p)); } d.merged = 3; }
   if (d.merged < 4) { d.people = d.people.filter((p) => !GONE.includes(p.id)); d.merged = 4; }
+  if (d.merged < 5) { for (const id of NEW_PEOPLE_3) { const p = STAFF.people.find((x) => x.id === id); if (!d.people.some((x) => x.id === id)) d.people.push(structuredClone(p)); } d.merged = 5; }
   return d;
 }
 const getStaff = async () => withNew(await read('staff.json', staffSeed()));
@@ -110,6 +111,18 @@ async function chatDuties(m) {
     w.done = [...(w.done || []), j.key];
   });
 }
+// Standing classes (STANDING in lib/seed.js): put into the week once per date, marked std so copying a week skips them.
+async function standing(m) {
+  const want = [];
+  for (const r of STANDING) for (let i = 0; i < 5; i++) { const d = add(m, i); if (i === r.dow && d >= r.from && (!r.to || d <= r.to)) want.push({ r, d, k: `${r.key}@${d}` }); }
+  if (!want.length) return;
+  const have = (await read(weekName(m), weekSeed(m))).std || [];
+  if (want.every((x) => have.includes(x.k))) return;
+  await update(weekName(m), weekSeed(m), (w) => {
+    w.std ||= [];
+    for (const x of want) if (!w.std.includes(x.k)) { (w.days[x.d] ||= { theme: '', items: [] }).items.push({ id: uid('i'), ...structuredClone(x.r.item), std: x.r.key, cover: {} }); w.std.push(x.k); }
+  });
+}
 const stamp = (me) => ({ by: me.id, at: Date.now() });
 const needAdmin = (me) => { if (!me.admin) throw new Bad('admin', 403); };
 const mustStaff = async (id) => { person(await getStaff(), id); return id; };
@@ -133,6 +146,7 @@ const ops = {
   async load(me, b) {
     const m = monday(date(b.date)), dates = [0, 1, 2, 3, 4].map((i) => add(m, i));
     await chatDuties(m).catch((e) => console.error('[duties]', e.message));
+    await standing(m).catch((e) => console.error('[standing]', e.message));
     const [staff, kids, shared, week, box, sat] = await Promise.all([getStaff(), roster(), getShared(), read(weekName(m), weekSeed(m)), read(inbox(me.id), { threads: {} }), harmony()]);
     const menu = shared.menu, colors = COLORS, pays = me.admin || me.id === 'jennifer';
     return {
@@ -183,11 +197,12 @@ const ops = {
   async theme(me, b) { const d0 = school(b.date), m = monday(d0); await update(weekName(m), weekSeed(m), (w) => { (w.days[d0] ||= { theme: '', items: [] }).theme = S(b.theme, 120); w.edited = stamp(me); }); return {}; },
   async copyWeek(me, b) {
     const to = monday(date(b.to)); let src = null;
-    for (let i = 1; i <= 12 && !src; i++) { const m = add(to, -7 * i), w = await read(weekName(m), weekSeed(m)); if (Object.values(w.days).some((d) => d.items.length)) src = { m, w }; }
+    for (let i = 1; i <= 12 && !src; i++) { const m = add(to, -7 * i), w = await read(weekName(m), weekSeed(m)); if (Object.values(w.days).some((d) => d.items.some((x) => !x.std))) src = { m, w }; }
     if (!src) throw new Bad('nothing');
     await update(weekName(to), weekSeed(to), (w) => {
-      if (Object.values(w.days).some((d) => d.items.length)) throw new Bad('notempty', 409);
-      for (let i = 0; i < 5; i++) { const d = src.w.days[add(src.m, i)]; if (d) w.days[add(to, i)] = { theme: d.theme, items: d.items.map((x) => ({ ...x, id: uid('i'), cover: {} })) }; }
+      if (Object.values(w.days).some((d) => d.items.some((x) => !x.std))) throw new Bad('notempty', 409);
+      // Standing classes already in this week stay; the copied week's own standing classes are left out so nothing doubles.
+      for (let i = 0; i < 5; i++) { const d = src.w.days[add(src.m, i)], keep = ((w.days[add(to, i)] || {}).items || []).filter((x) => x.std); if (d) w.days[add(to, i)] = { theme: d.theme, items: [...keep, ...d.items.filter((x) => !x.std).map(({ std, ...x }) => ({ ...x, id: uid('i'), cover: {} }))] }; }
       w.edited = stamp(me);
     });
     return {};

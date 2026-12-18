@@ -230,7 +230,7 @@ function kidsWeek() {
 const wide = matchMedia('(min-width:1060px)');
 function week() {
   const m = monday(S.date), ds = [0, 1, 2, 3, 4].map((i) => add(m, i)); if (dow(S.date) > 4) S.date = ds[4];
-  const show = wide.matches ? ds : [S.date], empty = !ds.some((d) => items(d).length), longDay = m >= '2027-01-04' && m <= '2027-03-15';
+  const show = wide.matches ? ds : [S.date], empty = !ds.some((d) => items(d).some((x) => !x.std)), longDay = m >= '2027-01-04' && m <= '2027-03-15';
   return `<main class="wide week"><h1>${t('Week', 'Semana')}</h1>${weekNav()}${dayStrip(5)}
   ${empty ? `<p class="note">${t('This week has no schedule yet.', 'Esta semana aún no tiene horario.')} ${longDay ? t('Hours are 9:00 to 2:30 this week, so check the times after copying.', 'Esta semana el horario es de 9:00 a 2:30, revisa las horas después de copiar.') : ''}<br><button class="btn small" style="margin-top:8px" data-copyweek="${m}">${t('Copy the last schedule', 'Copiar el último horario')}</button></p>` : ''}
   <div class="cols">${show.map((d) => { const out = outOn(d); return `<div class="col"><div class="phone-hide"><h2>${cap(fmt(d, { weekday: 'long' }))}</h2><p class="mute">${md(d)}${d === now() ? t(', today', ', hoy') : ''}</p></div>
