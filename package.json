@@ -2,7 +2,14 @@
   "name": "wildchild-teachers",
   "private": true,
   "type": "module",
-  "engines": { "node": "22.x" },
-  "scripts": { "build": "node scripts/selftest.mjs" },
-  "dependencies": { "@vercel/blob": "2.9.0" }
+  "engines": {
+    "node": "22.x"
+  },
+  "scripts": {
+    "build": "node scripts/selftest.mjs"
+  },
+  "dependencies": {
+    "@vercel/blob": "2.9.0",
+    "web-push": "^3.6.7"
+  }
 }

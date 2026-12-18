@@ -59,8 +59,8 @@ const names = (ids) => { const l = ids.map((i) => P(i).name); return l.length < 
 const items = (d) => [...(((S.d.week.days || {})[d] || {}).items || [])].sort((a, b) => (a.from + (a.to || '99')).localeCompare(b.from + (b.to || '99')));
 const ttl = (i) => t(i.title, i.es || i.title), nte = (i) => t(i.note || i.noteEs, i.noteEs || i.note);
 const duty = (d) => (S.d.week.duties || {})[d] || {};
-const ROLES = ['snack', 'prep', 'lunch'];
-const MEAL = { snack: () => t('Snack prep', 'Preparar merienda'), prep: () => t('Lunch prep', 'Preparar almuerzo'), lunch: () => t('With the kids at lunch', 'Con los niños en el almuerzo') };
+const ROLES = ['snack', 'snackServe', 'snackClean', 'prep', 'lunchServe', 'lunch', 'lunchClean'];
+const MEAL = { snack: () => t('Snack prep', 'Preparar merienda'), snackServe: () => t('Snack serving', 'Servir la merienda'), snackClean: () => t('Snack cleanup', 'Limpiar después de la merienda'), lunchServe: () => t('Lunch serving', 'Servir el almuerzo'), lunchClean: () => t('Lunch cleanup', 'Limpiar después del almuerzo'), prep: () => t('Lunch prep', 'Preparar almuerzo'), lunch: () => t('With the kids at lunch', 'Con los niños en el almuerzo') };
 // Everyone has their own colour. The name is always written too, so nobody has to rely on colour alone.
 const pill = (id) => { const p = P(id); return `<span class="pill" style="--c:${p.color || '#5c5a4c'}">${esc(p.name)}</span>`; };
 const bar = (ids) => { const c = ids.map((i) => P(i).color || '#5c5a4c'); return c.length ? `style="--c:${c[0]};--bar:${c.length > 1 ? `linear-gradient(${c.map((x, i) => `${x} ${i * 100 / c.length}% ${(i + 1) * 100 / c.length}%`).join(',')})` : c[0]}"` : ''; };
@@ -128,12 +128,14 @@ function plan(d) {
 function food(d) { const m = S.d.menu[dow(d)]; return [['snack', t('Snack', 'Merienda')], ['lunch', t('Lunch', 'Almuerzo')]].map(([k, l]) => `<p class="food"><b>${l}</b> ${esc(t(m[k], m[k + 'Es'] || m[k]))}</p>`).join(''); }
 function duties(d) {
   const u = duty(d);
-  return `<ul class="duties">${ROLES.map((k) => {
-    const l = u[k] || [], job = `<span class="job">${MEAL[k]()}</span>`, who = l.map((s) => pill(s) + (isOut(s, d) ? `<span class="al">${t('out', 'no estará')}</span>` : '')).join('');
+  const SHORT = { snack: t('Prep', 'Preparar'), snackServe: t('Serving, before', 'Servir, antes'), snackClean: t('Cleanup, after', 'Limpiar, después'), prep: t('Prep', 'Preparar'), lunchServe: t('Serving, before', 'Servir, antes'), lunch: t('With the kids', 'Con los niños'), lunchClean: t('Cleanup, after', 'Limpiar, después') };
+  const row = (k) => {
+    const l = u[k] || [], job = `<span class="job">${SHORT[k]}</span>`, who = l.map((s) => pill(s) + (isOut(s, d) ? `<span class="al">${t('out', 'no estará')}</span>` : '')).join('');
     if (d < now()) return l.length ? `<li>${job}<span class="doer">${who}</span></li>` : '';
     const open = l.every((s) => isOut(s, d)) && !(l.length && l.includes(S.me.id));
     return `<li>${job}<span class="doer">${who}${open ? `<button class="btn small" data-take="${k}" data-d="${d}">${t('I’ll take it', 'Yo lo hago')}</button>` : ''}<button class="link" data-duty="${k}" data-d="${d}" aria-label="${esc((l.length ? t('Change', 'Cambiar') : t('Assign', 'Asignar')) + ' ' + MEAL[k]())}">${l.length ? t('Change', 'Cambiar') : t('Assign', 'Asignar')}</button></span></li>`;
-  }).join('')}</ul>`;
+  };
+  return [[t('Snack duties', 'Turnos de merienda'), ['snack', 'snackServe', 'snackClean']], [t('Lunch duties', 'Turnos de almuerzo'), ['prep', 'lunchServe', 'lunch', 'lunchClean']]].map(([h, ks]) => { const l = ks.map(row).join(''); return l ? `<h3 class="dh">${h}</h3><ul class="duties">${l}</ul>` : ''; }).join('');
 }
 
 // ---------- pages
@@ -204,15 +206,46 @@ function menu() {
   return `<main class="wide"><h1>${t('Menu and duty', 'Menú y turnos')}</h1>${weekNav()}<div class="cols mdays">${[0, 1, 2, 3, 4].map((i) => add(m, i)).map((d) => `<div class="col ${d === now() ? 'now' : ''}"><div class="head"><h2>${cap(fmt(d, { weekday: 'long' }))}</h2><span class="mute">${md(d)}${d === now() ? `<span class="tag">${t('Today', 'Hoy')}</span>` : ''}</span></div>${food(d)}<button class="link" data-menu="${d}">${t('Edit menu', 'Editar menú')}</button>${duties(d)}</div>`).join('')}</div></main>`;
 }
 
-const unread = () => Object.values(S.d.threads).reduce((n, x) => n + (x.unread || 0), 0);
+const seenNotes = () => Number(store.getItem('wc-notes-' + S.me.id) || 0) || Date.now() - 864e5;
+const newNotes = () => S.d.posts.flatMap((p) => [p, ...p.replies]).filter((x) => x.by !== S.me.id && x.at > seenNotes()).length;
+const unreadDm = () => Object.values(S.d.threads).reduce((n, x) => n + (x.unread || 0), 0);
+const unread = () => unreadDm() + newNotes();
 const av = (p) => `<span class="av" style="--c:${p.color};background:${p.color}" aria-hidden="true">${esc(p.name[0] || '?')}${p.photo ? `<img src="${esc(p.photo)}" alt="" loading="lazy">` : ''}</span>`;
 function messages(who) {
   if (who === 'all') return board();
   if (who) return chat(who);
   const T = S.d.threads, l = S.d.staff.filter((p) => p.id !== S.me.id).sort((a, b) => ((T[b.id] || {}).at || 0) - ((T[a.id] || {}).at || 0) || byName(a, b)), lp = S.d.posts.at(-1);
-  return `<main><h1>${t('Messages', 'Mensajes')}</h1><ul class="list" style="margin-top:14px"><li><a class="row" href="#messages/all"><span class="av all" aria-hidden="true">★</span><span class="g1"><b>${t('Team notes', 'Notas del equipo')}</b><span class="sub">${lp ? esc(P(lp.by).name + ': ' + lp.text) : t('Post something everyone will see', 'Publica algo que todos verán')}</span></span></a></li>
+  const n = unread();
+  return `<main><h1>${t('Messages', 'Mensajes')}</h1><p class="mute">${n ? t(`${n} unread`, `${n} sin leer`) : t('All caught up', 'Todo leído')}</p>${pushCard()}<ul class="list" style="margin-top:14px"><li><a class="row" href="#messages/all"><span class="av all" aria-hidden="true">★</span><span class="g1"><b>${t('Team notes', 'Notas del equipo')}</b><span class="sub">${lp ? esc(P(lp.by).name + ': ' + lp.text) : t('Post something everyone will see', 'Publica algo que todos verán')}</span></span>${newNotes() ? `<span class="n">${newNotes()}</span>` : ''}</a></li>
   ${l.map((p) => { const x = T[p.id]; return `<li><a class="row ${x?.unread ? 'un' : ''}" href="#messages/${esc(p.id)}">${av(p)}<span class="g1"><b>${esc(p.name)}</b><span class="sub">${x ? esc((x.by === S.me.id ? t('You: ', 'Tú: ') : '') + x.last) : esc(t(p.role, p.roleEs || p.role))}</span></span>${x?.unread ? `<span class="n">${x.unread}</span>` : ''}</a></li>`; }).join('')}</ul></main>`;
 }
+const isIOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const homeApp = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+let pushState = 'unknown';
+async function checkPush() {
+  if (!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) { pushState = isIOS && !homeApp ? 'ios' : 'none'; return; }
+  if (!S.d || !S.d.vapid) { pushState = 'none'; return; }
+  if (Notification.permission === 'denied') { pushState = 'denied'; return; }
+  try { const reg = await navigator.serviceWorker.ready, sub = await reg.pushManager.getSubscription(); pushState = sub ? 'on' : 'off'; if (sub) api('pushOn', { sub: sub.toJSON() }).catch(() => {}); } catch { pushState = 'off'; }
+}
+function pushCard() {
+  if (pushState === 'on') return `<p class="mute">${t('Notifications are on for this device.', 'Las notificaciones están activadas en este dispositivo.')} <button class="link" data-pushoff>${t('Turn off', 'Desactivar')}</button></p>`;
+  if (pushState === 'off') return `<div class="note"><b>${t('Get a notification when someone messages you', 'Recibe una notificación cuando alguien te escriba')}</b><br><button class="btn main small" style="margin-top:8px" data-pushon>${t('Turn on notifications', 'Activar notificaciones')}</button></div>`;
+  if (pushState === 'ios') return `<div class="note"><b>${t('Notifications on iPhone', 'Notificaciones en iPhone')}</b><br>${t('Open this site in Safari, tap Share, then Add to Home Screen. Open Wild Child from your Home Screen and turn on notifications here.', 'Abre este sitio en Safari, toca Compartir y luego Agregar a inicio. Abre Wild Child desde tu pantalla de inicio y activa las notificaciones aquí.')}</div>`;
+  if (pushState === 'denied') return `<div class="note bad">${t('Notifications are blocked for this site. Allow them in your browser or phone settings, then come back here.', 'Las notificaciones están bloqueadas para este sitio. Permítelas en la configuración del navegador o del teléfono y vuelve aquí.')}</div>`;
+  return '';
+}
+const b64 = (s) => { const p = '='.repeat((4 - (s.length % 4)) % 4), raw = atob((s + p).replace(/-/g, '+').replace(/_/g, '/')); return Uint8Array.from(raw, (c) => c.charCodeAt(0)); };
+async function pushOn() {
+  try {
+    if ((await Notification.requestPermission()) !== 'granted') { pushState = Notification.permission === 'denied' ? 'denied' : 'off'; return render(); }
+    const reg = await navigator.serviceWorker.ready;
+    const sub = (await reg.pushManager.getSubscription()) || (await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64(S.d.vapid) }));
+    await api('pushOn', { sub: sub.toJSON() }); pushState = 'on'; render(); toast(t('Notifications are on.', 'Notificaciones activadas.'));
+  } catch (e) { toast(t('Couldn’t turn on notifications on this device.', 'No se pudieron activar las notificaciones en este dispositivo.')); }
+}
+async function pushOff() { try { const sub = await (await navigator.serviceWorker.ready).pushManager.getSubscription(); if (sub) { await api('pushOff', { endpoint: sub.endpoint }).catch(() => {}); await sub.unsubscribe(); } } catch {} pushState = 'off'; render(); }
+
 function chat(id) {
   const p = P(id), l = S.chatWith === id ? S.chat : null;
   return `<main><a href="#messages">${t('All messages', 'Todos los mensajes')}</a><div class="chead">${av(p)}<h1>${esc(p.name)}</h1></div>${p.joined ? '' : `<p class="mute">${t('Hasn’t joined the site yet. They’ll see your messages once they do.', 'Aún no ha entrado al sitio. Verá tus mensajes cuando lo haga.')}</p>`}
@@ -220,6 +253,7 @@ function chat(id) {
   <div class="send"><form data-form="dm" data-to="${esc(id)}"><textarea name="text" rows="1" maxlength="1500" aria-label="${t('Message', 'Mensaje')}" placeholder="${t('Message', 'Mensaje')} ${esc(p.name)}"></textarea><button class="btn main">${t('Send', 'Enviar')}</button></form></div>`;
 }
 function board() {
+  store.setItem('wc-notes-' + S.me.id, String(Date.now()));
   const l = [...S.d.posts].reverse().sort((a, b) => b.pin - a.pin), rm = (x) => (x.by === S.me.id || S.me.admin ? `<button class="link" data-rmpost="${x.id}">${t('Delete', 'Borrar')}</button>` : '');
   return `<main><a href="#messages">${t('All messages', 'Todos los mensajes')}</a><h1 style="margin-top:10px">${t('Team notes', 'Notas del equipo')}</h1><p class="mute">${t('Everyone on the team sees these.', 'Todo el equipo las ve.')}</p>
   <form data-form="post" style="margin-top:14px"><textarea name="text" rows="3" maxlength="1500" aria-label="${t('Note', 'Nota')}" placeholder="${t('Share something with the team', 'Comparte algo con el equipo')}"></textarea><button class="btn main" style="margin-top:8px">${t('Post note', 'Publicar nota')}</button></form>
@@ -257,6 +291,7 @@ function render() {
   const L = { today: t('Today', 'Hoy'), kids: t('Children', 'Niños'), week: t('Week', 'Semana'), menu: t('Menu', 'Menú'), messages: t('Messages', 'Mensajes'), team: t('Team', 'Equipo') };
   app.innerHTML = `<header class="top"><div>${LOGO}<nav>${Object.keys(IC).map((k) => `<a href="#${k}" ${k === v ? 'aria-current="page"' : ''}><svg viewBox="0 0 24 24" aria-hidden="true">${IC[k]}</svg>${L[k]}${k === 'messages' && n ? `<span class="n">${n}</span>` : ''}</a>`).join('')}</nav>${langBtns()}</div></header>${{ today, kids, week, menu, messages, team }[v](x)}`;
   document.title = (n ? `(${n}) ` : '') + L[v] + ' | Wild Child Teachers';
+  if (navigator.setAppBadge) (n ? navigator.setAppBadge(n) : navigator.clearAppBadge()).catch(() => {});
   if (shown === key) { keep.forEach(([f, vs]) => { const e = $(`form[data-form="${f}"]`, app); if (e) vs.forEach(([k, val]) => { if (e.elements[k]) e.elements[k].value = val; }); }); if (foc) $(`form [name="${foc}"]`, app)?.focus({ preventScroll: true }); scrollTo(0, y); }
   else { scrollTo(0, v === 'messages' && x && x !== 'all' && S.chatWith === x ? 1e6 : 0); if (key === '#menu' && !wide.matches && shown !== key) $('.now')?.scrollIntoView({ block: 'center' }); shown = key; }
 }
@@ -377,6 +412,8 @@ document.addEventListener('click', async (e) => {
   if (x.rmpost) return sure(t('Delete this note?', '¿Borrar esta nota?'), t('Delete', 'Borrar'), () => api('postRemove', { id: x.rmpost }).then(() => t('Deleted.', 'Borrada.')));
   if (x.pin) return act('postPin', { id: x.pin, pin: !!x.v });
   if ('staff' in x) return staffForm(x.staff);
+  if ('pushon' in x) return pushOn();
+  if ('pushoff' in x) return pushOff();
   if ('share' in x) return share();
   if ('pw' in x) return pwForm();
   if (x.rmstaff) return sure(t(`Remove ${P(x.rmstaff).name}? They’ll be signed out.`, `¿Quitar a ${P(x.rmstaff).name}? Se cerrará su sesión.`), t('Remove teacher', 'Quitar docente'), () => api('staffRemove', { id: x.rmstaff }).then(() => t('Removed.', 'Quitado.')));
@@ -387,7 +424,7 @@ document.addEventListener('submit', async (e) => {
   const f = e.target, k = f.dataset.form; if (!k) return; e.preventDefault();
   const v = Object.fromEntries(new FormData(f)), err = $('.err', f), btn = $('button.main,button', f); if (btn.disabled) return; btn.disabled = true; if (err) err.textContent = '';
   try {
-    if (k === 'enter') { S.people = (await api('enter', v)).people; S.pass = v.password; render(); }
+    if (k === 'enter') { checkPush(); S.people = (await api('enter', v)).people; S.pass = v.password; render(); }
     if (k === 'post') { await api('post', v); f.reset(); await load(); render(); toast(t('Posted.', 'Publicada.')); }
     if (k === 'phone') { await api('phone', v); await load(); render(); toast(t('Number saved.', 'Número guardado.')); }
     if (k === 'dm' && v.text.trim()) { const r = await api('dmSend', { to: f.dataset.to, text: v.text }); S.chat = r.list; S.chatWith = f.dataset.to; f.reset(); render(); scrollTo(0, 1e6); load().catch(() => {}); }
@@ -405,13 +442,18 @@ async function openChat() {
 addEventListener('hashchange', () => { if (route()[0] === 'week' && dow(S.date) > 4) S.date = add(monday(S.date), 4); render(); openChat(); });
 wide.addEventListener('change', () => S.d && render());
 const quiet = () => !document.hidden && S.me && !dlg.open;
-setInterval(() => { if (quiet()) load().then(() => { if (!dlg.open) render(); }).catch(() => {}); }, 90e3);
+setInterval(() => { if (quiet()) load().then(() => { if (!dlg.open) render(); }).catch(() => {}); }, 30e3);
 setInterval(() => { if (quiet()) openChat(); }, 15e3);
 document.addEventListener('visibilitychange', () => { if (quiet()) { load().then(() => { if (!dlg.open) render(); openChat(); }).catch(() => {}); } });
 
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.register('/sw.js').catch(() => {});
+  navigator.serviceWorker.addEventListener('message', (e) => { if (e.data && e.data.go) { const u = new URL(e.data.go); if (u.hash) location.hash = u.hash; if (S.me) load().then(render).catch(() => {}); } });
+}
 async function boot() {
   if (location.hash.startsWith('#join=')) history.replaceState(null, '', '/');
   try { const { me } = await api('session'); S.stuck = false; if (me) await load(); } catch (e) { S.stuck = e.message !== 'signin'; }
+  if (S.me) await checkPush();
   render(); openChat();
 }
 boot();

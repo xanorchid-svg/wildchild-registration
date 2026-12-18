@@ -37,4 +37,7 @@ const forged=mk(); ok((await forged('load',{date:d},{cookie:'wct=lili.1.1.999999
 { const fs=await import('node:fs'), F='/tmp/wct-data/shared.json', j=JSON.parse(fs.readFileSync(F)); delete j.rulesV; j.rules=[0,2,4].flatMap(dow=>[['prep','salvi'],['assemble','crystal'],['lunch','salvi']].map(([role,staff])=>({from:'2026-12-18',dow,role,staff}))); j.rules.push({from:'2027-01-05',dow:1,role:'prep',staff:'flor'}); fs.writeFileSync(F,JSON.stringify(j));
   const q=(await L(x,'2027-01-04')).week.duties; ok(J(q['2027-01-04'])===J({snack:['crystal'],prep:['salvi'],lunch:['dunnia','alexandra']})&&q['2027-01-05'].prep[0]==='flor','migration'); }
 ok((await x('session')).j.me?.id==='alexandra','session kept'); 
+ok((await x('duty',{date:'2026-12-18',meal:'lunchClean',staff:['karen'],was:[]})).s===200&&(await L(x)).week.duties['2026-12-18'].lunchClean[0]==='karen','cleanup duty');
+ok((await x('pushOn',{sub:{endpoint:'https://evil.com/x',keys:{p256dh:'a',auth:'b'}}})).s===400,'push address checked'); ok((await x('pushOn',{sub:{endpoint:'https://fcm.googleapis.com/fcm/send/abc',keys:{p256dh:'a',auth:'b'}}})).s===200,'push saved');
+ok((await x('dmSend',{to:'karen',text:'with push saved'})).s===200,'dm still sends');
 console.log(n-f+'/'+n+' passed');

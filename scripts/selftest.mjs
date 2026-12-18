@@ -19,6 +19,7 @@ await Promise.all(Array.from({ length: 4 }, () => update(big, { n: 0, filler }, 
 const b = await read(big, { n: -1 }), need = process.env.DATA_DIR ? 7 : 8;
 if (b.n !== need || b.filler.length !== 300) throw new Error(`selftest: big file kept ${b.n} of ${need} saves`);
 console.log('[selftest] big file ok, every save kept');
+console.log('[selftest] notifications', process.env.VAPID_PUBLIC && process.env.VAPID_PRIVATE ? 'ready' : 'not set up');
 // And the site's own saved files can be saved again.
 for (const f of ['staff.json', 'shared.json']) if (await read(f, null)) { await update(f, {}, () => {}); console.log('[selftest] can save', f); }
 try {

@@ -8,6 +8,6 @@
       { "key": "Referrer-Policy", "value": "no-referrer" },
       { "key": "Content-Security-Policy", "value": "default-src 'self'; img-src 'self' data: https://static.wixstatic.com; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'" }
     ] },
-    { "source": "/(app.js|style.css|index.html)", "headers": [{ "key": "Cache-Control", "value": "no-cache" }] }
+    { "source": "/(app.js|style.css|index.html|sw.js)", "headers": [{ "key": "Cache-Control", "value": "no-cache" }] }
   ]
 }

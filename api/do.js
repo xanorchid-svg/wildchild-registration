@@ -3,6 +3,7 @@ import crypto from 'node:crypto';
 import { read, update } from '../lib/store.js';
 import { roster, lunchFix } from '../lib/roster.js';
 import { harmony } from '../lib/harmony.js';
+import { pushReady, cleanSub, addSub, dropSub, notify } from '../lib/push.js';
 import { STAFF, MENU, WEEKS, NEW_PEOPLE, COLORS, colorOf, photoOf, ROLES, DUTY_RULES, isOldRule } from '../lib/seed.js';
 
 class Bad extends Error { constructor(code, status = 400) { super(code); this.status = status; } }
@@ -120,7 +121,7 @@ const ops = {
     const [staff, kids, shared, week, box, sat] = await Promise.all([getStaff(), roster(), getShared(), read(weekName(m), weekSeed(m)), read(inbox(me.id), { threads: {} }), harmony()]);
     const menu = shared.menu, colors = COLORS, pays = me.admin || me.id === 'jennifer';
     return {
-      me: pub(me), colors, monday: m, staff: staff.people.map(pub), roster: { ...kids, kids: withLunch(kids.kids, shared) }, added: withLunch(shared.added, shared), week: { ...week, duties: Object.fromEntries(dates.map((d) => [d, dutiesOn(week, shared, staff, d)])) },
+      me: pub(me), colors, vapid: pushReady() ? process.env.VAPID_PUBLIC : '', monday: m, staff: staff.people.map(pub), roster: { ...kids, kids: withLunch(kids.kids, shared) }, added: withLunch(shared.added, shared), week: { ...week, duties: Object.fromEntries(dates.map((d) => [d, dutiesOn(week, shared, staff, d)])) },
       menu: dates.map((d, i) => ({ ...menu.usual[i], ...((menu.weeks[m] || {})[i] || {}), special: !!(menu.weeks[m] || {})[i] })),
       absences: shared.absences.filter((a) => a.to >= add(m, -7)), posts: shared.posts, threads: box.threads,
       harmony: { updated: sat.updated, live: sat.live, list: sat.list.filter((x) => x.date >= m).map(({ paid, ...x }) => (pays ? { ...x, paid } : x)) },
@@ -232,13 +233,17 @@ const ops = {
     const o = await mustStaff(b.to), text = T(b.text); if (!text) throw new Bad('text'); if (o === me.id) throw new Bad('person');
     const m = { id: uid('m'), text, ...stamp(me) }, last = { last: text.slice(0, 90), at: m.at, by: me.id };
     const { doc } = await update(pair(me.id, o), { list: [] }, (d) => { d.list.push(m); if (d.list.length > 1000) d.list = d.list.slice(-800); });
-    await Promise.all([
+    const [, theirs] = await Promise.all([
       update(inbox(me.id), { threads: {} }, (d) => { d.threads[o] = { ...last, unread: 0 }; }),
       update(inbox(o), { threads: {} }, (d) => { d.threads[me.id] = { ...last, unread: ((d.threads[me.id] || {}).unread || 0) + 1 }; }),
     ]);
+    const count = Object.values(theirs.doc.threads).reduce((n, x) => n + (x.unread || 0), 0);
+    await notify(o, { title: me.name, body: text.length > 140 ? text.slice(0, 137) + '…' : text, url: `/#messages/${me.id}`, tag: 'dm-' + me.id, count }).catch((e) => console.error('[push]', e.message));
     return { list: doc.list.slice(-200) };
   },
 
+  async pushOn(me, b) { const s = cleanSub(b.sub); if (!s) throw new Bad('push'); await addSub(me.id, s); return {}; },
+  async pushOff(me, b) { if (typeof b.endpoint === 'string') await dropSub(me.id, b.endpoint); return {}; },
   async phone(me, b) { const v = S(b.phone, 24).replace(/[^\d+]/g, ''); if (v && !/^\+\d{8,15}$/.test(v)) throw new Bad('phone'); await editStaff((d) => { person(d, me.id).phone = v; }); return {}; },
   async staffSave(me, b) {
     needAdmin(me); const name = S(b.name, 60); if (!name) throw new Bad('name');
