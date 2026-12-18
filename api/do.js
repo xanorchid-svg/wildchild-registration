@@ -4,7 +4,7 @@ import { read, update } from '../lib/store.js';
 import { roster, lunchFix } from '../lib/roster.js';
 import { harmony } from '../lib/harmony.js';
 import { pushReady, cleanSub, addSub, dropSub, notify, tell, DUTY, dayName, hm } from '../lib/push.js';
-import { STAFF, MENU, WEEKS, NEW_PEOPLE, NEW_PEOPLE_2, NEW_PEOPLE_3, GONE, STANDING, COLORS, colorOf, photoOf, ROLES, DUTY_RULES, isOldRule } from '../lib/seed.js';
+import { STAFF, MENU, WEEKS, NEW_PEOPLE, NEW_PEOPLE_2, NEW_PEOPLE_3, NEW_PEOPLE_4, GONE, STANDING, COLORS, colorOf, photoOf, ROLES, DUTY_RULES, isOldRule } from '../lib/seed.js';
 
 class Bad extends Error { constructor(code, status = 400) { super(code); this.status = status; } }
 const COOKIE = 'wct', KEEP = 390 * 864e5;
@@ -50,6 +50,7 @@ function withNew(d) {
   if (d.merged < 3) { for (const id of NEW_PEOPLE_2) { const p = STAFF.people.find((x) => x.id === id); if (!d.people.some((x) => x.id === id || norm(x.name) === norm(p.name))) d.people.push(structuredClone(p)); } d.merged = 3; }
   if (d.merged < 4) { d.people = d.people.filter((p) => !GONE.includes(p.id)); d.merged = 4; }
   if (d.merged < 5) { for (const id of NEW_PEOPLE_3) { const p = STAFF.people.find((x) => x.id === id); if (!d.people.some((x) => x.id === id)) d.people.push(structuredClone(p)); } d.merged = 5; }
+  if (d.merged < 6) { for (const id of NEW_PEOPLE_4) { const p = STAFF.people.find((x) => x.id === id); if (!d.people.some((x) => x.id === id || norm(x.name) === norm(p.name))) d.people.push(structuredClone(p)); } d.merged = 6; }
   return d;
 }
 const getStaff = async () => withNew(await read('staff.json', staffSeed()));
