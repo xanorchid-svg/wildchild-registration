@@ -4,7 +4,7 @@ import { read, update } from '../lib/store.js';
 import { roster, lunchFix } from '../lib/roster.js';
 import { harmony } from '../lib/harmony.js';
 import { pushReady, cleanSub, addSub, dropSub, notify, tell, DUTY, dayName, hm } from '../lib/push.js';
-import { STAFF, MENU, WEEKS, NEW_PEOPLE, COLORS, colorOf, photoOf, ROLES, DUTY_RULES, isOldRule } from '../lib/seed.js';
+import { STAFF, MENU, WEEKS, NEW_PEOPLE, NEW_PEOPLE_2, GONE, COLORS, colorOf, photoOf, ROLES, DUTY_RULES, isOldRule } from '../lib/seed.js';
 
 class Bad extends Error { constructor(code, status = 400) { super(code); this.status = status; } }
 const COOKIE = 'wct', KEEP = 390 * 864e5;
@@ -47,6 +47,8 @@ const staffSeed = () => structuredClone(STAFF);
 function withNew(d) {
   if (!d.merged) { for (const id of NEW_PEOPLE) { const p = STAFF.people.find((x) => x.id === id); if (!d.people.some((x) => x.id === id || norm(x.name) === norm(p.name))) d.people.push(structuredClone(p)); } d.merged = 1; }
   if (d.merged < 2) { for (const id of NEW_PEOPLE) { const p = d.people.find((x) => x.id === id), n = STAFF.people.find((x) => x.id === id); if (p && /^Kitchen:/.test(p.role)) { p.role = n.role; p.roleEs = n.roleEs; } } d.merged = 2; }
+  if (d.merged < 3) { for (const id of NEW_PEOPLE_2) { const p = STAFF.people.find((x) => x.id === id); if (!d.people.some((x) => x.id === id || norm(x.name) === norm(p.name))) d.people.push(structuredClone(p)); } d.merged = 3; }
+  if (d.merged < 4) { d.people = d.people.filter((p) => !GONE.includes(p.id)); d.merged = 4; }
   return d;
 }
 const getStaff = async () => withNew(await read('staff.json', staffSeed()));
@@ -280,6 +282,7 @@ const ops = {
       const p = b.id ? person(d, b.id) : { id: uid('t'), phone: '', ver: 1 };
       const role = S(b.role, 120); if (p.role !== role) p.roleEs = '';
       p.name = name; p.role = role; p.admin = !!b.admin;
+      if (typeof b.phone === 'string') { const ph = S(b.phone, 24).replace(/[^\d+]/g, ''); if (ph && !/^\+\d{8,15}$/.test(ph)) throw new Bad('phone'); p.phone = ph; }
       if (COLORS.includes(b.color)) p.color = b.color; else if (!b.id) { const used = d.people.map(colorOf); p.color = COLORS.find((c) => !used.includes(c)) || COLORS[d.people.length % COLORS.length]; }
       if (!b.id) d.people.push(p);
       return p.id;
