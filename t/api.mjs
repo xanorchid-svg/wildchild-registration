@@ -46,4 +46,5 @@ ok((await x('event',{date:'2026-12-22',title:''})).j.error==='title','event need
 const hd={'content-type':'application/json'}; ok((await fetch('http://localhost:4173/api/daily')).status===401,'daily locked');
 const dr=await (await fetch('http://localhost:4173/api/daily',{headers:{authorization:'Bearer cron-test'}})).json(); ok(dr.sent===true&&dr.birthdays===1,'daily '+JSON.stringify(dr)); ok((await (await fetch('http://localhost:4173/api/daily',{headers:{authorization:'Bearer cron-test'}})).json()).sent==='already','daily once');
 await x('eventRemove',{id:E[0].id}); ok(!(await L(x,'2026-12-22')).events.length,'event removed');
+{ const q=(await L(x,'2027-01-06')).week.duties['2027-01-06']; ok(JSON.stringify(q.prep)==='["flor"]'&&JSON.stringify(q.snack)==='["crystal","karen"]','chat duties '+JSON.stringify(q)); }
 console.log(n-f+'/'+n+' passed');

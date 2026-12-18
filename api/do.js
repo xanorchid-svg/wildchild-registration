@@ -97,6 +97,17 @@ function dutiesOn(w, shared, staff, d) {
   }
   return out;
 }
+// Duty changes given to Claude in chat (FIRST_ABSENCES "duties": [{ date, role, staff, add }]), applied once per key.
+async function chatDuties(m) {
+  const j = firstAbsences(), mine = j && Array.isArray(j.duties) ? j.duties.filter((x) => isDate(x.date) && monday(x.date) === m && ROLES.includes(x.role)) : [];
+  if (!mine.length || ((await read(weekName(m), weekSeed(m))).done || []).includes(j.key)) return;
+  const [shared, staff] = await Promise.all([getShared(), getStaff()]);
+  await update(weekName(m), weekSeed(m), (w) => {
+    if ((w.done || []).includes(j.key)) return;
+    for (const x of mine) { const now = dutiesOn(w, shared, staff, x.date)[x.role] || []; (w.duties[x.date] ||= {})[x.role] = ids(x.add ? [...now, ...x.staff] : x.staff); }
+    w.done = [...(w.done || []), j.key];
+  });
+}
 const stamp = (me) => ({ by: me.id, at: Date.now() });
 const needAdmin = (me) => { if (!me.admin) throw new Bad('admin', 403); };
 const mustStaff = async (id) => { person(await getStaff(), id); return id; };
@@ -119,6 +130,7 @@ const open = {
 const ops = {
   async load(me, b) {
     const m = monday(date(b.date)), dates = [0, 1, 2, 3, 4].map((i) => add(m, i));
+    await chatDuties(m).catch((e) => console.error('[duties]', e.message));
     const [staff, kids, shared, week, box, sat] = await Promise.all([getStaff(), roster(), getShared(), read(weekName(m), weekSeed(m)), read(inbox(me.id), { threads: {} }), harmony()]);
     const menu = shared.menu, colors = COLORS, pays = me.admin || me.id === 'jennifer';
     return {
