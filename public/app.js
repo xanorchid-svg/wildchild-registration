@@ -62,9 +62,8 @@ const duty = (d) => (S.d.week.duties || {})[d] || {};
 const ROLES = ['snack', 'snackServe', 'snackClean', 'prep', 'lunchServe', 'lunch', 'lunchClean'];
 const MEAL = { snack: () => t('Snack prep', 'Preparar merienda'), snackServe: () => t('Snack serving', 'Servir la merienda'), snackClean: () => t('Snack cleanup', 'Limpiar después de la merienda'), lunchServe: () => t('Lunch serving', 'Servir el almuerzo'), lunchClean: () => t('Lunch cleanup', 'Limpiar después del almuerzo'), prep: () => t('Lunch prep', 'Preparar almuerzo'), lunch: () => t('With the kids at lunch', 'Con los niños en el almuerzo') };
 // Everyone has their own colour. The name is always written too, so nobody has to rely on colour alone.
-// Emergency numbers (checked Dec 18, 2026 on each service's own site). tel: links ring straight away on a phone.
+// Emergency numbers (checked Dec 18, 2026 on each service's own site). No 911: Xan, Dec 18, it doesn't work here. tel: links ring straight away on a phone.
 const SOS = () => [
-  ['911', '911', t('Police, Red Cross ambulance, any emergency', 'Policía, ambulancia de la Cruz Roja, cualquier emergencia')],
   ['+50626821212', t('Paradise Medical', 'Paradise Medical'), t('Clinic in Guiones, ambulance, 24/7 · 2682 1212', 'Clínica en Guiones, ambulancia, 24/7 · 2682 1212')],
   ['+50687090614', t('Bomberos de Nosara', 'Bomberos de Nosara'), t('Fire, rescue, water, accidents, 24/7 · 8709 0614', 'Incendio, rescate, agua, accidentes, 24/7 · 8709 0614')],
 ];
