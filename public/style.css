@@ -222,3 +222,7 @@ nav a{min-width:0;font-size:12.5px}
 .whos button:disabled{opacity:.6}
 .dh{margin-top:18px;font-size:16px;color:var(--brown)}.dh+.duties{margin-top:4px}
 .duties .job{font-size:16px}
+.cals{margin:10px 0 2px}.cal{padding:7px 10px;margin-bottom:6px;border-radius:8px;font-size:16px;line-height:1.35}
+.cal.ev{background:var(--royal-soft)}.cal.bd{background:#F6E7B8}
+.calb{padding:0;min-height:0;text-align:left;color:var(--royal);text-decoration:none;font-size:16px}.calb b{font-weight:600}
+.calday{font-weight:600;color:var(--brown);margin-right:4px}

@@ -3,7 +3,7 @@ import crypto from 'node:crypto';
 import { read, update } from '../lib/store.js';
 import { roster, lunchFix } from '../lib/roster.js';
 import { harmony } from '../lib/harmony.js';
-import { pushReady, cleanSub, addSub, dropSub, notify } from '../lib/push.js';
+import { pushReady, cleanSub, addSub, dropSub, notify, tell, DUTY, dayName, hm } from '../lib/push.js';
 import { STAFF, MENU, WEEKS, NEW_PEOPLE, COLORS, colorOf, photoOf, ROLES, DUTY_RULES, isOldRule } from '../lib/seed.js';
 
 class Bad extends Error { constructor(code, status = 400) { super(code); this.status = status; } }
@@ -52,9 +52,10 @@ function withNew(d) {
 const getStaff = async () => withNew(await read('staff.json', staffSeed()));
 const editStaff = (fn) => update('staff.json', staffSeed(), (d) => fn(withNew(d)));
 // Everything that isn't tied to one week: added children, absences, menu and the notes board.
-const SHARED = { added: [], absences: [], menu: MENU, posts: [], rules: DUTY_RULES, rulesV: 2 };
+const SHARED = { added: [], absences: [], menu: MENU, posts: [], events: [], rules: DUTY_RULES, rulesV: 2 };
 function firstAbsences() { try { const j = JSON.parse(process.env.FIRST_ABSENCES || 'null'); return j && j.key && Array.isArray(j.list) ? j : null; } catch { return null; } }
 function withRules(s) {
+  s.events ||= [];
   if (s.rulesV !== 2) { const own = (s.rules || []).filter((r) => !isOldRule(r)); s.rules = [...DUTY_RULES, ...own]; s.rulesV = 2; }
   // Days off given to us before teachers joined. Kept in an env var (the code is public) and added once.
   const first = firstAbsences();
@@ -123,7 +124,7 @@ const ops = {
     return {
       me: pub(me), colors, vapid: pushReady() ? process.env.VAPID_PUBLIC : '', monday: m, staff: staff.people.map(pub), roster: { ...kids, kids: withLunch(kids.kids, shared) }, added: withLunch(shared.added, shared), week: { ...week, duties: Object.fromEntries(dates.map((d) => [d, dutiesOn(week, shared, staff, d)])) },
       menu: dates.map((d, i) => ({ ...menu.usual[i], ...((menu.weeks[m] || {})[i] || {}), special: !!(menu.weeks[m] || {})[i] })),
-      absences: shared.absences.filter((a) => a.to >= add(m, -7)), posts: shared.posts, threads: box.threads,
+      absences: shared.absences.filter((a) => a.to >= add(m, -7)), events: shared.events.filter((e) => e.date >= add(m, -7)), posts: shared.posts, threads: box.threads,
       harmony: { updated: sat.updated, live: sat.live, list: sat.list.filter((x) => x.date >= m).map(({ paid, ...x }) => (pays ? { ...x, paid } : x)) },
     };
   },
@@ -187,13 +188,16 @@ const ops = {
     if (!ROLES.includes(b.meal)) throw new Bad('meal');
     const [shared, staff] = await Promise.all([getShared(), getStaff()]);
     const next = ids(b.staff), key = (l) => [...l].sort().join(); next.forEach((x) => person(staff, x));
-    let saved = next;
+    let saved = next, before = [];
     await update(weekName(m), weekSeed(m), (w) => {
-      const now = dutiesOn(w, shared, staff, d0)[b.meal] || [];
+      const now = dutiesOn(w, shared, staff, d0)[b.meal] || []; before = now;
       // "I'll take it" only ever adds a name, so it can't undo someone else's change.
       if (b.add) saved = ids([...now, ...next]); else if (key(ids(b.was)) !== key(now)) throw new Bad('taken', 409);
       const d = (w.duties[d0] ||= {}); if (b.every) delete d[b.meal]; else d[b.meal] = saved;
     });
+    // Tell the people who were just given this duty (not the person who made the change).
+    const fresh = saved.filter((x) => !before.includes(x) && x !== me.id), [en, es] = DUTY[b.meal];
+    await tell(fresh, (l) => ({ title: l === 'es' ? `Turno: ${es}` : `Duty: ${en}`, body: (b.every ? (l === 'es' ? `Cada semana desde el ${dayName(d0, l)}` : `Every week from ${dayName(d0, l)}`) : dayName(d0, l)) + (l === 'es' ? `. Asignado por ${me.name}.` : `. Assigned by ${me.name}.`), url: '/#menu', tag: `duty-${d0}-${b.meal}` }));
     if (b.every) await editShared((s) => { const r = s.rules, k = { from: d0, dow: dow(d0), role: b.meal }; s.rules = r.filter((x) => !(x.from === k.from && x.dow === k.dow && x.role === k.role)); s.rules.push({ ...k, staff: next }); });
     return {};
   },
@@ -207,8 +211,19 @@ const ops = {
     const from = date(b.from), to = date(b.to || b.from), staff = me.admin && b.staff ? await mustStaff(b.staff) : me.id;
     if (to < from) throw new Bad('dates'); if (Date.parse(to) - Date.parse(from) > 120 * 864e5) throw new Bad('dates');
     await editShared((d) => { d.absences.push({ id: uid('o'), staff, from, to, note: S(b.note, 300), ...stamp(me) }); });
+    const st = await getStaff(), who = person(st, staff).name;
+    await tell(st.people.map((p) => p.id).filter((x) => x !== staff && x !== me.id), (l) => ({ title: l === 'es' ? `${who} no estará` : `${who} will be out`, body: from === to ? dayName(from, l) : `${dayName(from, l)} – ${dayName(to, l)}`, url: '/#team', tag: 'out-' + staff + from }));
     return {};
   },
+  // Calendar events (ceremonies, outings, visits). Everyone can add; the team is told unless "notify" is off.
+  async event(me, b) {
+    const d0 = date(b.date), title = S(b.title, 120); if (!title) throw new Bad('title');
+    const e = { date: d0, from: time(b.from), to: time(b.to), title, note: S(b.note, 300) }; if (e.to && e.from && e.to <= e.from) throw new Bad('times');
+    const { out } = await editShared((s) => { const old = b.id && s.events.find((x) => x.id === b.id); if (b.id && !old) throw new Bad('gone', 409); if (old) { Object.assign(old, e); return null; } const n = { id: uid('e'), ...e, ...stamp(me) }; s.events.push(n); s.events = s.events.slice(-400); return n; });
+    if (out && b.notify !== false) { const st = await getStaff(); await tell(st.people.map((p) => p.id).filter((x) => x !== me.id), (l) => ({ title: (l === 'es' ? 'Nuevo evento: ' : 'New event: ') + title, body: dayName(d0, l) + (e.from ? `, ${hm(e.from)}` : ''), url: '/#today', tag: 'ev-' + out.id })); }
+    return {};
+  },
+  async eventRemove(me, b) { await editShared((s) => { const e = s.events.find((x) => x.id === b.id); if (!e) return; if (e.by !== me.id && !me.admin) throw new Bad('admin', 403); s.events = s.events.filter((x) => x !== e); }); return {}; },
   async outCancel(me, b) { await editShared((d) => { const a = d.absences.find((x) => x.id === b.id); if (!a) return; if (!me.admin && a.staff !== me.id) throw new Bad('admin', 403); d.absences = d.absences.filter((x) => x !== a); }); return {}; },
 
   async post(me, b) {
@@ -242,7 +257,7 @@ const ops = {
     return { list: doc.list.slice(-200) };
   },
 
-  async pushOn(me, b) { const s = cleanSub(b.sub); if (!s) throw new Bad('push'); await addSub(me.id, s); return {}; },
+  async pushOn(me, b) { const s = cleanSub(b.sub); if (!s) throw new Bad('push'); await addSub(me.id, s, b.lang); return {}; },
   async pushOff(me, b) { if (typeof b.endpoint === 'string') await dropSub(me.id, b.endpoint); return {}; },
   async phone(me, b) { const v = S(b.phone, 24).replace(/[^\d+]/g, ''); if (v && !/^\+\d{8,15}$/.test(v)) throw new Bad('phone'); await editStaff((d) => { person(d, me.id).phone = v; }); return {}; },
   async staffSave(me, b) {

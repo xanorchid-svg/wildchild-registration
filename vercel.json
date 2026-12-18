@@ -1,6 +1,7 @@
 {
   "outputDirectory": "public",
-  "functions": { "api/do.js": { "maxDuration": 20, "includeFiles": "lib/**" } },
+  "functions": { "api/*.js": { "maxDuration": 30, "includeFiles": "lib/**" } },
+  "crons": [{ "path": "/api/daily", "schedule": "30 12 * * *" }],
   "headers": [
     { "source": "/(.*)", "headers": [
       { "key": "X-Robots-Tag", "value": "noindex, nofollow" },

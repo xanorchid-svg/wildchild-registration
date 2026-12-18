@@ -105,6 +105,31 @@ function weeksText(k) {
 }
 const parentLine = (p) => `${esc(p.name)}${p.phone ? `<br><a href="tel:${esc(p.phone.replace(/[^\d+]/g, ''))}">${esc(p.phone)}</a>${/^\+/.test(p.phone) ? `, <a target="_blank" rel="noopener" href="https://wa.me/${p.phone.replace(/\D/g, '')}">WhatsApp</a>` : ''}` : ''}`;
 
+// ---------- birthdays and events
+const leap = (y) => (y % 4 === 0 && y % 100 !== 0) || y % 400 === 0;
+const bdayOn = (b, d) => { if (!/^\d{4}-\d\d-\d\d$/.test(b || '')) return false; const md = b.slice(5); return d.slice(5) === (md === '02-29' && !leap(Number(d.slice(0, 4))) ? '02-28' : md); };
+const turns = (k, d) => Number(d.slice(0, 4)) - Number(k.birthday.slice(0, 4));
+const aroundDay = (k, d) => k.first && k.first <= add(d, 6) && (k.last ? k.last >= add(d, -6) : k.first >= add(d, -6));
+const bdaysOn = (d) => S.d.roster.kids.filter((k) => bdayOn(k.birthday, d) && aroundDay(k, d)).sort(byName);
+const eventsOn = (d) => (S.d.events || []).filter((e) => e.date === d).sort((a, b) => (a.from || '99').localeCompare(b.from || '99'));
+const first1 = (n) => String(n).split(' ')[0];
+function cal(d, label) {
+  const ev = eventsOn(d), bd = bdaysOn(d); if (!ev.length && !bd.length) return '';
+  const pre = label ? `<span class="calday">${label}</span> ` : '';
+  return ev.map((e) => `<li class="cal ev"><button class="link calb" data-ev="${e.id}">${pre}${e.from ? `<b>${hm(e.from)}${e.to ? '–' + hm(e.to) : ''}</b> ` : ''}${esc(e.title)}</button></li>`).join('')
+    + bd.map((k) => `<li class="cal bd">${pre}${t(`${esc(first1(k.name))}'s birthday, turns ${turns(k, d)}`, `Cumpleaños de ${esc(first1(k.name))}, cumple ${turns(k, d)}`)}</li>`).join('');
+}
+// Weekday column: that day, plus Saturday and Sunday on Friday.
+function calCol(d) {
+  const sat = add(d, 1), sun = add(d, 2), w = dow(d) === 4;
+  const l = cal(d) + (w ? cal(sat, t('Sat', 'Sáb')) + cal(sun, t('Sun', 'Dom')) : '');
+  return `<ul class="cals">${l}</ul><button class="link" data-addev="${d}">${t('Add event', 'Agregar evento')}</button>`;
+}
+function comingUp() {
+  const out = []; for (let i = 0; i < 15; i++) { const d = add(now(), i), c = cal(d, i === 0 ? t('Today', 'Hoy') : i === 1 ? t('Tomorrow', 'Mañana') : cap(fmt(d, { weekday: 'short' })) + ' ' + md(d)); if (c) out.push(c); }
+  return out.join('');
+}
+
 // ---------- pieces
 const PATH = (() => { let p = ''; for (let i = 0; i <= 160; i++) { const a = i / 160 * Math.PI * 6.2, r = 3 + i / 160 * 41; p += (i ? 'L' : 'M') + (50 + r * Math.cos(a - 1.2)).toFixed(1) + ' ' + (50 + r * Math.sin(a - 1.2)).toFixed(1); } return p; })();
 const spiral = (n, of) => `<svg class="spiral" viewBox="0 0 100 100" role="img" aria-label="${t(`${n} of ${of} here`, `${n} de ${of} presentes`)}"><path class="bg" d="${PATH}"/>${n ? `<path class="fg" d="${PATH}" pathLength="100" stroke-dasharray="100 200" stroke-dashoffset="${100 - 100 * n / Math.max(of, 1)}"/>` : ''}</svg>`;
@@ -150,6 +175,7 @@ function today() {
   <section><div class="head"><h2>${t('The day', 'El día')}</h2></div>${plan(d)}</section>
   <section><div class="head"><h2>${t('Menu and duty', 'Menú y turnos')}</h2><a href="#menu">${t('See the week', 'Ver la semana')}</a></div>${food(d)}<div class="pills" style="margin-top:10px">${ROLES.filter((k) => duty(d)[k]).map((k) => `<span class="who1">${MEAL[k]()} ${duty(d)[k].map(pill).join('')}</span>`).join('') || `<span class="mute">${t('No one is on kitchen duty yet.', 'Nadie tiene turno de cocina todavía.')}</span>`}</div></section>
   <section><div class="head"><h2>${t('Who’s out', 'Quién no estará')}</h2><button class="btn small" data-out>${t('I’ll be out', 'No estaré')}</button></div><p class="pills">${out.length ? out.map((p) => pill(p.id)).join('') : t('Everyone is in today.', 'Hoy están todos.')}</p></section>
+  <section><div class="head"><h2>${t('Coming up', 'Próximamente')}</h2><button class="link" data-addev="${now()}">${t('Add event', 'Agregar evento')}</button></div>${(() => { const c = comingUp(); return c ? `<ul class="cals">${c}</ul>` : `<p class="mute">${t('No events or birthdays in the next two weeks.', 'No hay eventos ni cumpleaños en las próximas dos semanas.')}</p>`; })()}</section>
   ${hs.length ? `<section><h2>${t('Saturday at Harmony', 'Sábado en Harmony')}</h2><p style="margin-top:8px">${hs.reduce((n, h) => n + h.spots, 0)} ${t('spots booked for', 'cupos reservados para el')} ${md(sat)}: ${esc(hs.map((h) => h.name).join(', '))}</p><button class="link" data-sat="${sat}">${t('See sign-ups', 'Ver inscripciones')}</button></section>` : ''}
   ${last.length ? `<section><div class="head"><h2>${t('Team notes', 'Notas del equipo')}</h2><a href="#messages/all">${t('See all', 'Ver todas')}</a></div>${last.map((p) => `<p style="white-space:pre-wrap">${esc(p.text)}</p><p class="mute">${esc(P(p.by).name)}, ${at(p.at)}</p>`).join('')}</section>` : ''}</main>`;
 }
@@ -158,7 +184,7 @@ function kidRow(k, d) {
   const m = mark(k, d), sub = [allergy(k), medical(k)];
   if (k.harmony) { sub.length = 0; sub.push(`${k.spots} ${t(k.spots > 1 ? 'spots' : 'spot', k.spots > 1 ? 'cupos' : 'cupo')}${k.paid === true ? t(', paid', ', pagado') : k.paid === false ? t(', not paid yet', ', sin pagar') : ''}`); if (k.photos === 'no') sub.push(`<span class="al">${t('No photos', 'Sin fotos')}</span>`); if (k.note) sub.push(esc(k.note)); }
   else { if (k.lunch === true) sub.push(t('School lunch', 'Almuerzo de la escuela')); if (k.lunch === false) sub.push(t('No school lunch', 'Sin almuerzo de la escuela')); if (k.diet) sub.push(esc(k.diet)); }
-  const tags = [!k.harmony && !k.also && k.first === d && t('First day', 'Primer día'), !k.harmony && !k.also && k.last === d && t('Last day', 'Último día'), k.added && t('Added', 'Agregado'), k.extra && t('Extra day', 'Día extra'), k.also && t('Not on the list', 'No está en la lista')].filter(Boolean);
+  const tags = [!k.harmony && !k.also && k.first === d && t('First day', 'Primer día'), !k.harmony && !k.also && k.last === d && t('Last day', 'Último día'), k.added && t('Added', 'Agregado'), k.extra && t('Extra day', 'Día extra'), k.also && t('Not on the list', 'No está en la lista'), !k.harmony && bdayOn(k.birthday, d) && t('Birthday today', 'Cumpleaños hoy')].filter(Boolean);
   return `<li class="kid"><button class="info" data-kid="${esc(k.id)}"><span class="nm">${esc(k.name)}${tags.map((x) => `<span class="tag">${x}</span>`).join('')}</span><span class="sub">${sub.filter(Boolean).join('<br>')}</span></button><span class="mk">${['here', 'absent'].map((s) => `<button class="${s}" data-mark="${s}" data-id="${esc(m && !marksOn(d)[k.id] ? k.alt : k.id)}" data-n="${esc(k.name)}" aria-pressed="${m?.s === s}" aria-label="${esc(k.name)}: ${s === 'here' ? t('here', 'presente') : t('absent', 'ausente')}">${s === 'here' ? t('Here', 'Presente') : t('Absent', 'Ausente')}</button>`).join('')}</span></li>`;
 }
 const grpName = (g) => (g ? t('Ages ', 'Edades ') + g : t('Age group not known', 'Grupo no conocido'));
@@ -197,6 +223,7 @@ function week() {
   ${empty ? `<p class="note">${t('This week has no schedule yet.', 'Esta semana aún no tiene horario.')} ${longDay ? t('Hours are 9:00 to 2:30 this week, so check the times after copying.', 'Esta semana el horario es de 9:00 a 2:30, revisa las horas después de copiar.') : ''}<br><button class="btn small" style="margin-top:8px" data-copyweek="${m}">${t('Copy the last schedule', 'Copiar el último horario')}</button></p>` : ''}
   <div class="cols">${show.map((d) => { const out = outOn(d); return `<div class="col"><div class="phone-hide"><h2>${cap(fmt(d, { weekday: 'long' }))}</h2><p class="mute">${md(d)}${d === now() ? t(', today', ', hoy') : ''}</p></div>
   ${out.length ? `<p class="note bad">${t('Out: ', 'No estarán: ')}${esc(names(out.map((p) => p.id)))}</p>` : ''}
+  ${calCol(d)}
   <div style="margin-top:14px">${plan(d)}</div><button class="link" data-item="" data-d="${d}">${t('Add to schedule', 'Agregar al horario')}</button></div>`; }).join('')}</div>
   ${S.d.week.edited ? `<p class="mute" style="margin-top:22px">${t('Schedule last changed by', 'Último cambio por')} ${esc(P(S.d.week.edited.by).name)}, ${at(S.d.week.edited.at)}</p>` : ''}</main>`;
 }
@@ -226,11 +253,11 @@ async function checkPush() {
   if (!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) { pushState = isIOS && !homeApp ? 'ios' : 'none'; return; }
   if (!S.d || !S.d.vapid) { pushState = 'none'; return; }
   if (Notification.permission === 'denied') { pushState = 'denied'; return; }
-  try { const reg = await navigator.serviceWorker.ready, sub = await reg.pushManager.getSubscription(); pushState = sub ? 'on' : 'off'; if (sub) api('pushOn', { sub: sub.toJSON() }).catch(() => {}); } catch { pushState = 'off'; }
+  try { const reg = await navigator.serviceWorker.ready, sub = await reg.pushManager.getSubscription(); pushState = sub ? 'on' : 'off'; if (sub) api('pushOn', { sub: sub.toJSON(), lang }).catch(() => {}); } catch { pushState = 'off'; }
 }
 function pushCard() {
   if (pushState === 'on') return `<p class="mute">${t('Notifications are on for this device.', 'Las notificaciones están activadas en este dispositivo.')} <button class="link" data-pushoff>${t('Turn off', 'Desactivar')}</button></p>`;
-  if (pushState === 'off') return `<div class="note"><b>${t('Get a notification when someone messages you', 'Recibe una notificación cuando alguien te escriba')}</b><br><button class="btn main small" style="margin-top:8px" data-pushon>${t('Turn on notifications', 'Activar notificaciones')}</button></div>`;
+  if (pushState === 'off') return `<div class="note"><b>${t('Get notifications', 'Recibe notificaciones')}</b><br>${t('For messages to you, duties you’re given, days off, new events, and a morning summary of birthdays and who’s out.', 'Por mensajes para ti, turnos asignados, ausencias, eventos nuevos y un resumen por la mañana de cumpleaños y ausencias.')}<br><button class="btn main small" style="margin-top:8px" data-pushon>${t('Turn on notifications', 'Activar notificaciones')}</button></div>`;
   if (pushState === 'ios') return `<div class="note"><b>${t('Notifications on iPhone', 'Notificaciones en iPhone')}</b><br>${t('Open this site in Safari, tap Share, then Add to Home Screen. Open Wild Child from your Home Screen and turn on notifications here.', 'Abre este sitio en Safari, toca Compartir y luego Agregar a inicio. Abre Wild Child desde tu pantalla de inicio y activa las notificaciones aquí.')}</div>`;
   if (pushState === 'denied') return `<div class="note bad">${t('Notifications are blocked for this site. Allow them in your browser or phone settings, then come back here.', 'Las notificaciones están bloqueadas para este sitio. Permítelas en la configuración del navegador o del teléfono y vuelve aquí.')}</div>`;
   return '';
@@ -241,7 +268,7 @@ async function pushOn() {
     if ((await Notification.requestPermission()) !== 'granted') { pushState = Notification.permission === 'denied' ? 'denied' : 'off'; return render(); }
     const reg = await navigator.serviceWorker.ready;
     const sub = (await reg.pushManager.getSubscription()) || (await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64(S.d.vapid) }));
-    await api('pushOn', { sub: sub.toJSON() }); pushState = 'on'; render(); toast(t('Notifications are on.', 'Notificaciones activadas.'));
+    await api('pushOn', { sub: sub.toJSON(), lang }); pushState = 'on'; render(); toast(t('Notifications are on.', 'Notificaciones activadas.'));
   } catch (e) { toast(t('Couldn’t turn on notifications on this device.', 'No se pudieron activar las notificaciones en este dispositivo.')); }
 }
 async function pushOff() { try { const sub = await (await navigator.serviceWorker.ready).pushManager.getSubscription(); if (sub) { await api('pushOff', { endpoint: sub.endpoint }).catch(() => {}); await sub.unsubscribe(); } } catch {} pushState = 'off'; render(); }
@@ -335,7 +362,7 @@ function kidInfo(id) {
   const { known, ask: a } = kidsOn(S.date), k = [...known, ...a].find((x) => x.id === id); if (!k) return;
   const m = mark(k, S.date), ad = k.added || k.extra, row = (l, v) => (v ? `<dt>${l}</dt><dd>${v}</dd>` : '');
   ask(k.name, k.harmony ? `<dl>${row(t('Spots booked', 'Cupos reservados'), k.spots)}${row(t('Their note', 'Su nota'), esc(k.note))}${row(t('Photos', 'Fotos'), { yes: t('Yes, allowed', 'Sí, permitidas'), no: t('No photos', 'Sin fotos') }[k.photos] || t('Not answered', 'Sin respuesta'))}${row(t('Outings', 'Salidas'), { yes: t('Yes, allowed', 'Sí, permitidas'), no: t('Not allowed', 'No permitidas') }[k.outings] || t('Not answered', 'Sin respuesta'))}${m ? row(t('Marked by', 'Marcado por'), `${esc(P(m.by).name)}, ${at(m.at)}`) : ''}</dl>`
-  : `<dl>${row(t('Age group', 'Grupo'), esc(k.group ? grpName(k.group) + (k.age != null ? ` (${k.age})` : '') : ''))}${row(t('Allergies', 'Alergias'), (k.allergies && k.allergies !== 'none' ? `<span class="al">${esc(k.allergies)}</span>` : allergy(k)) || t('None listed by the family', 'La familia no indicó ninguna'))}${row(t('Medical', 'Información médica'), (k.medical && k.medical !== 'none' ? `<span class="al">${esc(k.medical)}</span>` : '') || (k.medical === 'none' ? t('None listed by the family', 'La familia no indicó nada') : t('No medical info on file', 'Sin información médica')))}${row(t('Parents', 'Madre, padre o encargado'), (k.parents || []).map(parentLine).join('<br>') || t('No phone on file', 'Sin teléfono'))}${row(t('Siblings', 'Hermanos'), (k.siblings || []).map(esc).join(', ') || t('None listed', 'Ninguno indicado'))}${row(t('Weeks enrolled', 'Semanas de inscripción'), weeksText(k))}${row(t('Diet', 'Dieta'), esc(k.diet))}${row(t('Lunch', 'Almuerzo'), k.lunch === true ? t('School lunch', 'Almuerzo de la escuela') : k.lunch === false ? t('No school lunch', 'Sin almuerzo de la escuela') : t('Not known', 'No se sabe'))}${row(t('Days', 'Días'), k.wd ? k.wd.map((w) => DAYS()[w]).join(', ') : t('Not confirmed', 'Sin confirmar'))}${k.first ? row(t('Stay', 'Estadía'), `${md(k.first)} – ${k.last ? md(k.last) : t('last day not given', 'último día no indicado')}`) : ''}${row(t('Note', 'Nota'), esc(k.note || (k.extra || {}).note))}${ad ? row(t('Added by', 'Agregado por'), `${esc(P(ad.by).name)}, ${at(ad.at)}`) : ''}${m ? row(t('Marked by', 'Marcado por'), `${esc(P(m.by).name)}, ${at(m.at)}`) : ''}</dl>`,
+  : `<dl>${row(t('Age group', 'Grupo'), esc(k.group ? grpName(k.group) + (k.age != null ? ` (${k.age})` : '') : ''))}${k.birthday ? row(t('Birthday', 'Cumpleaños'), esc(cap(fmt(k.birthday, { month: 'long', day: 'numeric' })))) : ''}${row(t('Allergies', 'Alergias'), (k.allergies && k.allergies !== 'none' ? `<span class="al">${esc(k.allergies)}</span>` : allergy(k)) || t('None listed by the family', 'La familia no indicó ninguna'))}${row(t('Medical', 'Información médica'), (k.medical && k.medical !== 'none' ? `<span class="al">${esc(k.medical)}</span>` : '') || (k.medical === 'none' ? t('None listed by the family', 'La familia no indicó nada') : t('No medical info on file', 'Sin información médica')))}${row(t('Parents', 'Madre, padre o encargado'), (k.parents || []).map(parentLine).join('<br>') || t('No phone on file', 'Sin teléfono'))}${row(t('Siblings', 'Hermanos'), (k.siblings || []).map(esc).join(', ') || t('None listed', 'Ninguno indicado'))}${row(t('Weeks enrolled', 'Semanas de inscripción'), weeksText(k))}${row(t('Diet', 'Dieta'), esc(k.diet))}${row(t('Lunch', 'Almuerzo'), k.lunch === true ? t('School lunch', 'Almuerzo de la escuela') : k.lunch === false ? t('No school lunch', 'Sin almuerzo de la escuela') : t('Not known', 'No se sabe'))}${row(t('Days', 'Días'), k.wd ? k.wd.map((w) => DAYS()[w]).join(', ') : t('Not confirmed', 'Sin confirmar'))}${k.first ? row(t('Stay', 'Estadía'), `${md(k.first)} – ${k.last ? md(k.last) : t('last day not given', 'último día no indicado')}`) : ''}${row(t('Note', 'Nota'), esc(k.note || (k.extra || {}).note))}${ad ? row(t('Added by', 'Agregado por'), `${esc(P(ad.by).name)}, ${at(ad.at)}`) : ''}${m ? row(t('Marked by', 'Marcado por'), `${esc(P(m.by).name)}, ${at(m.at)}`) : ''}</dl>`,
   null, { extra: (k.harmony || k.also ? '' : `<button type="button" class="btn" data-lunch="${k.lunch === false ? 'y' : 'n'}" data-id="${esc(k.id)}">${k.lunch === false ? t('Change to school lunch', 'Cambiar a almuerzo de la escuela') : t('Change to no school lunch', 'Cambiar a sin almuerzo')}</button>`) + (ad && (ad.by === S.me.id || S.me.admin) ? `<button type="button" class="btn warn" data-rmkid="${ad.id}">${t('Remove from list', 'Quitar de la lista')}</button>` : '') });
 }
 function itemForm(id, d) {
@@ -343,6 +370,12 @@ function itemForm(id, d) {
   const F = (en, sp, l1, l2) => { const a = `<label>${l1}<input name="${es ? sp : en}" maxlength="300" value="${esc(i[es ? sp : en])}"></label>`, b = `<label>${l2} <span class="hint">${t('optional', 'opcional')}</span><input name="${es ? en : sp}" maxlength="300" value="${esc(i[es ? en : sp])}"></label>`; return a + b; };
   ask(id ? t('Edit class', 'Editar clase') : t('Add to schedule', 'Agregar al horario'), `<p class="mute">${long(d)}</p><div class="two"><label>${t('Starts', 'Empieza')}<input type="time" name="from" value="${i.from}" required></label><label>${t('Ends', 'Termina')}<input type="time" name="to" value="${i.to}"></label></div>${F('title', 'es', t('Class or activity', 'Clase o actividad'), t('In Spanish', 'En inglés'))}<fieldset><legend>${t('Teachers', 'Docentes')}</legend><div class="cks">${[...S.d.staff].sort(byName).map((p) => `<label class="ck"><input type="checkbox" name="staff" value="${p.id}" ${i.staff.includes(p.id) ? 'checked' : ''}>${esc(p.name)}</label>`).join('')}</div></fieldset>${F('note', 'noteEs', t('Note', 'Nota'), t('Note in Spanish', 'Nota en inglés'))}`,
   async (f) => { await api('saveItem', { date: d, item: { id: id || '', ...Object.fromEntries(f), staff: f.getAll('staff') } }); return t('Schedule saved.', 'Horario guardado.'); }, { extra: id ? `<button type="button" class="btn warn" data-rmitem="${id}" data-d="${d}">${t('Remove', 'Quitar')}</button>` : '' });
+}
+function eventForm(id, d) {
+  const e = (S.d.events || []).find((x) => x.id === id) || { date: d, from: '', to: '', title: '', note: '' }, mine = id && (e.by === S.me.id || S.me.admin);
+  ask(id ? e.title : t('Add event', 'Agregar evento'), `<label>${t('What', 'Qué')}<input name="title" maxlength="120" required value="${esc(e.title)}" placeholder="${t('Ceremony, outing, visit…', 'Ceremonia, salida, visita…')}"></label><label>${t('Date', 'Fecha')}<input type="date" name="date" required value="${e.date}"></label><div class="two"><label>${t('Starts', 'Empieza')} <span class="hint">${t('optional', 'opcional')}</span><input type="time" name="from" value="${e.from}"></label><label>${t('Ends', 'Termina')}<input type="time" name="to" value="${e.to}"></label></div><label>${t('Note', 'Nota')} <span class="hint">${t('optional', 'opcional')}</span><textarea name="note" rows="2" maxlength="300">${esc(e.note)}</textarea></label>${id ? `<p class="hint" style="margin-top:10px">${t('Added by', 'Agregado por')} ${esc(P(e.by).name)}</p>` : `<label class="ck" style="margin-top:12px"><input type="checkbox" name="notify" checked>${t('Notify the team', 'Avisar al equipo')}</label>`}`,
+  async (f) => { await api('event', { id: id || '', date: f.get('date'), from: f.get('from'), to: f.get('to'), title: f.get('title'), note: f.get('note'), notify: !!f.get('notify') }); return id ? t('Event saved.', 'Evento guardado.') : t('Event added.', 'Evento agregado.'); },
+  { extra: mine ? `<button type="button" class="btn warn" data-rmev="${id}">${t('Remove', 'Quitar')}</button>` : '' });
 }
 function menuForm(d) {
   const m = S.d.menu[dow(d)], wd = fmt(d, { weekday: 'long' }), F = (n, l) => `<label>${l}<textarea name="${n}" rows="2" maxlength="200">${esc(m[n])}</textarea></label>`;
@@ -379,7 +412,7 @@ const sure = (q, label, run) => { ask(q, '', async () => run(), { label }); };
 document.addEventListener('click', async (e) => {
   const b = e.target.closest('button,[data-close]'); if (!b) return; const x = b.dataset;
   if ('close' in x) return dlg.close();
-  if (x.lang) { lang = x.lang; store.setItem('wc-lang', lang); return render(); }
+  if (x.lang) { lang = x.lang; store.setItem('wc-lang', lang); if (pushState === 'on') checkPush(); return render(); }
   if (x.iam) { const all = [...document.querySelectorAll('[data-iam]')]; if (b.disabled) return; all.forEach((e) => { e.disabled = true; }); b.textContent = t('Opening…', 'Abriendo…'); try { await api('login', { password: S.pass, id: x.iam }); S.pass = ''; S.people = null; await load(); render(); } catch (err) { const m = say(err.message); if (['wrong', 'locked', 'person'].includes(err.message)) S.people = null; render(); $('.err').textContent = m; } return; }
   if ('retry' in x) { b.disabled = true; return boot(); }
   if (x.go) { if (dlg.open) dlg.close(); return go(x.go); }
@@ -405,6 +438,9 @@ document.addEventListener('click', async (e) => {
   if (x.take) return act('duty', { date: x.d, meal: x.take, staff: [S.me.id], add: true }, t('You’re on duty.', 'El turno es tuyo.'));
   if (x.duty) return dutyForm(x.duty, x.d);
   if (x.menu) return menuForm(x.menu);
+  if (x.addev) return eventForm('', x.addev);
+  if (x.ev) return eventForm(x.ev);
+  if (x.rmev) return sure(t('Remove this event?', '¿Quitar este evento?'), t('Remove', 'Quitar'), () => api('eventRemove', { id: x.rmev }).then(() => t('Removed.', 'Quitado.')));
   if (x.rmitem) return sure(t('Remove this class from the schedule?', '¿Quitar esta clase del horario?'), t('Remove', 'Quitar'), () => api('removeItem', { date: x.d, id: x.rmitem }).then(() => t('Removed.', 'Quitado.')));
   if ('item' in x) return itemForm(x.item, x.d);
   if (x.copyweek) return act('copyWeek', { to: x.copyweek }, t('Schedule copied. Tap any class to change it.', 'Horario copiado. Toca una clase para cambiarla.'));

@@ -3,7 +3,7 @@ import { get } from '@vercel/blob';
 
 // Read-only feed for the teachers' site (wildchild-teachers.vercel.app). Added Dec 17, 2026.
 // Same children, dates and day rules as By week / Day by day (scripts/client-34.js and client-37.js).
-// Sends only what teachers need: name, age, group, days, dates, allergies, medical notes, diet, lunch, siblings, parents' names and phones.
+// Sends only what teachers need: name, age, birthday, group, days, dates, allergies, medical notes, diet, lunch, siblings, parents' names and phones.
 // Never sends invoices, balances or emails. Auth: x-roster-key header = ROSTER_KEY (shared only with the teachers' site).
 const MS = 864e5;
 const iso = (v) => { const m = String(v || '').match(/\d{4}-\d{2}-\d{2}/); return m ? m[0] : ''; };
@@ -77,7 +77,7 @@ export default async function handler(req, res) {
       const lunch = form.addons && typeof form.addons.lunch === 'boolean' ? form.addons.lunch : typeof k.lunch === 'boolean' ? k.lunch : null;
       const parents = parentsOf({ parents: [...(Array.isArray(k.parents) ? k.parents : []), ...(Array.isArray(reg.parents) ? reg.parents : [])] }, form);
       return {
-        id: String(k.studentId), name: S(k.name || form.name, 120), group: groupFor(k.form || a.form, bday, firstRaw), age: ageOn(bday, today), first, last,
+        id: String(k.studentId), name: S(k.name || form.name, 120), group: groupFor(k.form || a.form, bday, firstRaw), age: ageOn(bday, today), birthday: iso(bday), first, last,
         wd: weekdays([days, k.dates].join(' '), k.days || a.daysPerWeek), off: ((String(k.dates || '').match(/Off:([^·]*)/i) || [])[1] || '').match(/\d{4}-\d{2}-\d{2}/g) || [],
         allergies: answer(form.allergies, k.allergies, reg.allergies), medical: answer(k.medical, k.medicalNotes, reg.medical, reg.medicalNotes, form.medical), diet: (answer(form.diet, k.diet, reg.diet) || '').replace(/^none$/, ''), lunch,
         parents, listed: (Array.isArray(form.siblings) ? form.siblings : []).map((s) => S(s && (s.name || s), 120)).filter((n) => n && !NONE.test(n)),
