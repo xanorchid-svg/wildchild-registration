@@ -150,8 +150,15 @@ const ops = {
     await standing(m).catch((e) => console.error('[standing]', e.message));
     const [staff, kids, shared, week, box, sat] = await Promise.all([getStaff(), roster(), getShared(), read(weekName(m), weekSeed(m)), read(inbox(me.id), { threads: {} }), harmony()]);
     const menu = shared.menu, colors = COLORS, pays = me.admin || me.id === 'jennifer';
+    // People in GONE are hidden everywhere (Xan, Dec 20: Karen asked to be removed): classes, duties, days off, notes, events and chats.
+    const gone = (v) => GONE.includes(v), keep = (a) => (Array.isArray(a) ? a.filter((x) => !gone(x)) : a);
+    week.days = Object.fromEntries(Object.entries(week.days || {}).map(([d, x]) => [d, { ...x, items: (x.items || []).map((i) => ({ ...i, staff: keep(i.staff), cover: Object.fromEntries(Object.entries(i.cover || {}).filter(([k, v]) => !gone(k) && !gone(v))) })) }]));
+    for (const g of GONE) delete box.threads[g];
+    shared.absences = shared.absences.filter((a) => !gone(a.staff)); shared.events = shared.events.filter((e) => !gone(e.by));
+    shared.posts = shared.posts.filter((x) => !gone(x.by)).map((x) => ({ ...x, replies: (x.replies || []).filter((r) => !gone(r.by)) }));
+    const duties = Object.fromEntries(dates.map((d) => { const o = dutiesOn(week, shared, staff, d); return [d, Object.fromEntries(Object.entries(o || {}).map(([k, v]) => [k, keep(v)]))]; }));
     return {
-      me: pub(me), colors, vapid: pushReady() ? process.env.VAPID_PUBLIC : '', monday: m, staff: staff.people.map(pub), roster: { ...kids, kids: withLunch(kids.kids, shared) }, added: withLunch(shared.added, shared), week: { ...week, duties: Object.fromEntries(dates.map((d) => [d, dutiesOn(week, shared, staff, d)])) },
+      me: pub(me), colors, vapid: pushReady() ? process.env.VAPID_PUBLIC : '', monday: m, staff: staff.people.map(pub), roster: { ...kids, kids: withLunch(kids.kids, shared) }, added: withLunch(shared.added, shared), week: { ...week, duties },
       menu: dates.map((d, i) => ({ ...menu.usual[i], ...((menu.weeks[m] || {})[i] || {}), special: !!(menu.weeks[m] || {})[i] })),
       absences: shared.absences.filter((a) => a.to >= add(m, -7)), events: shared.events.filter((e) => e.date >= add(m, -7)), posts: shared.posts, threads: box.threads,
       harmony: { updated: sat.updated, live: sat.live, list: sat.list.filter((x) => x.date >= m).map(({ paid, ...x }) => (pays ? { ...x, paid } : x)) },
@@ -203,7 +210,7 @@ const ops = {
     await update(weekName(to), weekSeed(to), (w) => {
       if (Object.values(w.days).some((d) => d.items.some((x) => !x.std))) throw new Bad('notempty', 409);
       // Standing classes already in this week stay; the copied week's own standing classes are left out so nothing doubles.
-      for (let i = 0; i < 5; i++) { const d = src.w.days[add(src.m, i)], keep = ((w.days[add(to, i)] || {}).items || []).filter((x) => x.std); if (d) w.days[add(to, i)] = { theme: d.theme, items: [...keep, ...d.items.filter((x) => !x.std).map(({ std, ...x }) => ({ ...x, id: uid('i'), cover: {} }))] }; }
+      for (let i = 0; i < 5; i++) { const d = src.w.days[add(src.m, i)], keep = ((w.days[add(to, i)] || {}).items || []).filter((x) => x.std); if (d) w.days[add(to, i)] = { theme: d.theme, items: [...keep, ...d.items.filter((x) => !x.std).map(({ std, ...x }) => ({ ...x, staff: (x.staff || []).filter((p) => !GONE.includes(p)), id: uid('i'), cover: {} }))] }; }
       w.edited = stamp(me);
     });
     return {};
