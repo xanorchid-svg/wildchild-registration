@@ -4,7 +4,7 @@ import { read, update } from '../lib/store.js';
 import { roster, lunchFix } from '../lib/roster.js';
 import { harmony } from '../lib/harmony.js';
 import { pushReady, cleanSub, addSub, dropSub, notify, tell, DUTY, dayName, hm } from '../lib/push.js';
-import { STAFF, MENU, WEEKS, NEW_PEOPLE, NEW_PEOPLE_2, NEW_PEOPLE_3, NEW_PEOPLE_4, GONE, STANDING, COLORS, colorOf, photoOf, ROLES, DUTY_RULES, isOldRule } from '../lib/seed.js';
+import { STAFF, MENU, WEEKS, NEW_PEOPLE, NEW_PEOPLE_2, NEW_PEOPLE_3, NEW_PEOPLE_4, GONE, STANDING, COLORS, colorOf, photoOf, ROLES, DUTY_RULES, isOldRule, CLOSED, ONCE_DUTIES } from '../lib/seed.js';
 
 class Bad extends Error { constructor(code, status = 400) { super(code); this.status = status; } }
 const COOKIE = 'wct', KEEP = 390 * 864e5;
@@ -103,6 +103,7 @@ const weekSeed = (m) => ({ days: {}, duties: {}, marks: {}, ...structuredClone(W
 const outOn = (shared, id, d) => (shared.absences || []).some((a) => a.staff === id && a.from <= d && a.to >= d);
 function dutiesOn(w, shared, staff, d, away) {
   const set = (w.duties || {})[d] || {}, out = {};
+  if (CLOSED.includes(d)) return out;
   for (const r of ROLES) {
     const who = r in set ? set[r] : shared.rules.filter((x) => x.role === r && x.dow === dow(d) && x.from <= d).sort((a, b) => a.from.localeCompare(b.from)).at(-1)?.staff;
     const all = ids(who).filter((id) => staff.people.some((p) => p.id === id)), l = all.filter((id) => !outOn(shared, id, d));
@@ -113,6 +114,13 @@ function dutiesOn(w, shared, staff, d, away) {
   return out;
 }
 // Duty changes given to Claude in chat (FIRST_ABSENCES "duties": [{ date, role, staff, add }]), applied once per key.
+async function onceDuties(m) {
+  const mine = ONCE_DUTIES.filter((x) => monday(x.date) === m);
+  if (!mine.length) return; const cur = await read(weekName(m), weekSeed(m)); if (mine.every((x) => (cur.done || []).includes(x.key))) return;
+  await update(weekName(m), weekSeed(m), (w) => {
+    for (const x of mine) { if ((w.done || []).includes(x.key)) continue; Object.assign(((w.duties ||= {})[x.date] ||= {}), structuredClone(x.set)); w.done = [...(w.done || []), x.key]; }
+  });
+}
 async function chatDuties(m) {
   const j = firstAbsences(), mine = j && Array.isArray(j.duties) ? j.duties.filter((x) => isDate(x.date) && monday(x.date) === m && ROLES.includes(x.role)) : [];
   if (!mine.length || ((await read(weekName(m), weekSeed(m))).done || []).includes(j.key)) return;
@@ -167,6 +175,7 @@ const ops = {
     const m = monday(date(b.date)), dates = [0, 1, 2, 3, 4].map((i) => add(m, i));
     await chatDuties(m).catch((e) => console.error('[duties]', e.message));
     await standing(m).catch((e) => console.error('[standing]', e.message));
+    await onceDuties(m).catch((e) => console.error('[once]', e.message));
     const [staff, kids, shared, week, box, sat] = await Promise.all([getStaff(), roster(), getShared(), read(weekName(m), weekSeed(m)), read(inbox(me.id), { threads: {} }), harmony()]);
     const menu = shared.menu, colors = COLORS, pays = me.admin || me.id === 'jennifer';
     // People in GONE are hidden everywhere (Xan, Dec 20: Karen asked to be removed): classes, duties, days off, notes, events and chats.
@@ -177,7 +186,7 @@ const ops = {
     shared.posts = shared.posts.filter((x) => !gone(x.by)).map((x) => ({ ...x, replies: (x.replies || []).filter((r) => !gone(r.by)) }));
     const away = {}, duties = Object.fromEntries(dates.map((d) => { const o = dutiesOn(week, shared, staff, d, away); return [d, Object.fromEntries(Object.entries(o || {}).map(([k, v]) => [k, keep(v)]))]; }));
     return {
-      me: pub(me), colors, vapid: pushReady() ? process.env.VAPID_PUBLIC : '', monday: m, staff: staff.people.map(pub), roster: { ...kids, kids: withLunch(kids.kids, shared) }, added: withLunch(shared.added, shared), week: { ...week, duties, away },
+      me: pub(me), colors, vapid: pushReady() ? process.env.VAPID_PUBLIC : '', monday: m, staff: staff.people.map(pub), roster: { ...kids, kids: withLunch(kids.kids, shared) }, added: withLunch(shared.added, shared), week: { ...week, duties, away }, closed: dates.filter((d) => CLOSED.includes(d)),
       menu: dates.map((d, i) => ({ ...menu.usual[i], ...((menu.weeks[m] || {})[i] || {}), special: !!(menu.weeks[m] || {})[i] })),
       absences: shared.absences.filter((a) => a.to >= add(m, -7)), events: shared.events.filter((e) => e.date >= add(m, -7)), posts: shared.posts, threads: box.threads,
       harmony: { updated: sat.updated, live: sat.live, list: sat.list.filter((x) => x.date >= m).map(({ paid, ...x }) => (pays ? { ...x, paid } : x)) },

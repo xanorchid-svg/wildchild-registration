@@ -163,6 +163,7 @@ function plan(d) {
 }
 function food(d) { const m = S.d.menu[dow(d)]; return [['snack', t('Snack', 'Merienda')], ['lunch', t('Lunch', 'Almuerzo')]].map(([k, l]) => `<p class="food"><b>${l}</b> ${esc(t(m[k], m[k + 'Es'] || m[k]))}</p>`).join(''); }
 function duties(d) {
+  if ((S.d.closed || []).includes(d)) return `<p class="mute">${t('School is closed. No kitchen duties.', 'No hay escuela. No hay turnos de cocina.')}</p>`;
   const u = duty(d);
   const SHORT = { snack: t('Prep', 'Preparar'), snackServe: t('Serving, before', 'Servir, antes'), snackClean: t('Cleanup, after', 'Limpiar, después'), prep: t('Prep', 'Preparar'), lunchServe: t('Serving, before', 'Servir, antes'), lunch: t('With the kids', 'Con los niños'), lunchClean: t('Cleanup, after', 'Limpiar, después') };
   const row = (k) => {
