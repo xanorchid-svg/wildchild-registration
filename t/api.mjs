@@ -1,7 +1,7 @@
 const B='http://localhost:4173/api/do'; let n=0,f=0; const ok=(c,m)=>{n++; if(!c){f++;console.log('FAIL',m)}};
 const mk=()=>{let ck='';return async(op,b={},h={})=>{const r=await fetch(B,{method:'POST',headers:{'content-type':'application/json',cookie:ck,...h},body:JSON.stringify({op,...b})});const s=r.headers.get('set-cookie');if(s)ck=s.split(';')[0];return{s:r.status,j:await r.json(),ck}}};
 const x=mk(), anon=mk(), d='2026-12-17';
-ok((await anon('load',{date:d})).s===401,'anon blocked'); const PW='Test-Password9'; ok((await anon('enter',{password:'nope'})).s===401,'bad pw'); ok((await anon('enter',{})).s===401,'no pw'); ok((await anon('login',{id:'lili'})).s===401,'no login without pw'); ok((await anon('enter',{password:PW})).j.people.length===19,'names after pw');
+ok((await anon('load',{date:d})).s===401,'anon blocked'); const PW='Test-Password9'; ok((await anon('enter',{password:'nope'})).s===401,'bad pw'); ok((await anon('enter',{})).s===401,'no pw'); ok((await anon('login',{id:'lili'})).s===401,'no login without pw'); ok((await anon('enter',{password:PW})).j.people.length===20,'names after pw');
 const who=async(id)=>{const u=mk(); ok((await u('login',{password:PW,id})).j.me?.id===id,'login '+id); return u}; ok((await x('login',{password:PW,id:'alexandra'})).s===200,'login'); ok((await x('login',{password:PW,id:'zzz'})).s===400,'unknown person');
 const L=async(u,dd=d)=>(await u('load',{date:dd})).j; let D=await L(x);
 ok(D.roster.kids.length===12,'roster'); ok(!/"(pw|pwv|seen|ver)"/.test(JSON.stringify(D)),'no secrets');
@@ -23,7 +23,7 @@ ok(!Object.keys(W['2026-12-16']).length,'past untouched');
 ok((await x('duty',{date:'2026-12-18',meal:'snack',staff:[],was:['crystal']})).s===200&&!(await L(x)).week.duties['2026-12-18'].snack&&(await L(x,'2027-01-01')).week.duties['2027-01-01'].snack[0]==='crystal','one day off');
 ok((await x('duty',{date:'2026-12-22',meal:'prep',staff:['tefi','ben'],was:[],every:true})).s===200&&J((await L(x,'2026-12-29')).week.duties['2026-12-29'].prep)==='["tefi","ben"]'&&!(await L(x,'2026-12-15')).week.duties['2026-12-15'].prep,'every tuesday');
 await Promise.all([k('duty',{date:'2026-12-24',meal:'lunch',staff:['tefi'],add:true}),dn('duty',{date:'2026-12-24',meal:'lunch',staff:['ben'],add:true})]); ok((await L(x,'2026-12-24')).week.duties['2026-12-24'].lunch.length===3,'two helpers at once');
-const cs=(await L(x)).staff.map(p=>p.color); ok(cs.length===19&&new Set(cs).size===19,'colors unique');
+const cs=(await L(x)).staff.map(p=>p.color); ok(cs.length===20&&new Set(cs).size===20,'colors unique');
 ok((await x('duty',{date:d,meal:'snack',staff:'ben',was:null})).s===200,'duty old form'); ok((await k('duty',{date:d,meal:'snack',staff:'tefi',was:null})).j.error==='taken','duty race');
 await x('dmSend',{to:'tefi',text:'hi'}); D=await L(k); ok(D.threads.alexandra.unread===1,'unread'); ok((await k('dmOpen',{with:'alexandra'})).j.list.length===1,'dm'); ok((await L(k)).threads.alexandra.unread===0,'read'); ok((await dn('dmOpen',{with:'alexandra'})).j.list.length===0&&!(await L(dn)).threads.karen,'private');
 ok((await x('copyWeek',{to:'2026-12-21'})).s===200,'copy'); D=await L(x,'2026-12-23'); ok(D.week.days['2026-12-25'].items.length===8&&D.week.days['2026-12-24'].items.every(i=>!Object.keys(i.cover).length),'copied clean '+D.week.days['2026-12-25'].items.length); ok((await x('copyWeek',{to:'2026-12-21'})).s===409,'no overwrite');

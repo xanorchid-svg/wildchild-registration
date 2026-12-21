@@ -13,6 +13,7 @@ const monday = (s) => add(s, -dow(s));
 const fmt = (s, o) => D(s).toLocaleDateString(lang === 'es' ? 'es-CR' : 'en-US', { timeZone: 'UTC', ...o });
 const cap = (s) => s[0].toUpperCase() + s.slice(1);
 const md = (s) => fmt(s, { month: 'short', day: 'numeric' });
+const outRange = (f, to) => { const o = { weekday: 'short', month: 'short', day: 'numeric' }; return f === to ? fmt(f, o) : `${fmt(f, o)} – ${fmt(to, o)}`; };
 const long = (s) => cap(fmt(s, { weekday: 'long', month: 'long', day: 'numeric' }));
 const at = (ms) => new Date(ms).toLocaleString(lang === 'es' ? 'es-CR' : 'en-US', { timeZone: 'America/Costa_Rica', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 const hm = (v) => { if (!v) return ''; const [h, m] = v.split(':').map(Number); return `${h % 12 || 12}:${String(m).padStart(2, '0')}`; };
@@ -350,9 +351,12 @@ const opt = (v, l, s) => `<option value="${esc(v)}" ${s ? 'selected' : ''}>${esc
 const people = (sel) => [...S.d.staff].sort(byName).map((p) => opt(p.id, p.name, p.id === sel)).join('');
 
 function outForm() {
-  ask(t('I’ll be out', 'No estaré'), `${S.me.admin ? `<label>${t('Who', 'Quién')}<select name="staff">${people(S.me.id)}</select></label>` : ''}<div class="two"><label>${t('First day out', 'Primer día')}<input type="date" name="from" required value="${schoolDay()}"></label><label>${t('Last day out', 'Último día')}<input type="date" name="to" required value="${schoolDay()}"></label></div><label>${t('Note for the team', 'Nota para el equipo')} <span class="hint">${t('optional', 'opcional')}</span><textarea name="note" rows="2" maxlength="300"></textarea></label><p class="hint" style="margin-top:8px">${t('Classes and duties on these days will show as needing cover.', 'Las clases y turnos de esos días aparecerán como pendientes de cubrir.')}</p>`,
-    async (f) => { await api('out', Object.fromEntries(f)); return t('Saved. The team can now see it and offer to cover.', 'Guardado. El equipo ya puede verlo y ofrecerse a cubrir.'); });
-  const a = dlg.querySelector('[name=from]'), b = dlg.querySelector('[name=to]'); a.onchange = () => { if (b.value < a.value) b.value = a.value; };
+  ask(t('I’ll be out', 'No estaré'), `${S.me.admin ? `<label>${t('Who', 'Quién')}<select name="staff">${people(S.me.id)}</select></label>` : ''}<div class="two"><label>${t('First day out', 'Primer día')}<input type="date" name="from" required value="${schoolDay()}"></label><label>${t('Last day out', 'Último día')}<input type="date" name="to" required value="${schoolDay()}"></label></div><label>${t('Note for the team', 'Nota para el equipo')} <span class="hint">${t('optional', 'opcional')}</span><textarea name="note" rows="2" maxlength="300"></textarea></label><p class="outsum" aria-live="polite"></p><p class="hint" style="margin-top:8px">${t('You’ll be taken off kitchen duties on these days, and your classes will show as needing cover.', 'Se te quitará de los turnos de cocina esos días y tus clases aparecerán como pendientes de cubrir.')}</p>`,
+    async (f) => { const v = Object.fromEntries(f); await api('out', v); return t(`Saved: out ${outRange(v.from, v.to)}.`, `Guardado: fuera ${outRange(v.from, v.to)}.`); });
+  const a = dlg.querySelector('[name=from]'), b = dlg.querySelector('[name=to]'), sum = dlg.querySelector('.outsum');
+  // Show the whole range before saving, so a wrong first or last day is easy to spot (Xan, Dec 20).
+  const upd = () => { if (a.value && b.value && b.value < a.value) b.value = a.value; if (!a.value || !b.value) { sum.textContent = ''; return; } let n = 0; for (let d = a.value; d <= b.value; d = add(d, 1)) if (dow(d) < 5) n++; sum.textContent = t(`Out ${outRange(a.value, b.value)} · ${n} weekday${n === 1 ? "" : "s"}`, `Fuera ${outRange(a.value, b.value)} · ${n} día${n === 1 ? "" : "s"} entre semana`); };
+  a.oninput = a.onchange = b.oninput = b.onchange = upd; upd();
 }
 function addKidForm() {
   const d = S.date, sat = dow(d) === 5;
