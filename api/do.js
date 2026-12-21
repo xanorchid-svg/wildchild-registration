@@ -132,6 +132,7 @@ async function onceClasses(m) {
       for (const x of mine.filter((y) => y.key === k)) {
         const day = (w.days[x.date] ||= { theme: '', items: [] });
         if (x.drop) day.items = day.items.filter((i) => i.std !== x.drop);
+        if (x.set) for (const i of day.items) if (i.std === x.std) Object.assign(i, structuredClone(x.set));
         if (x.add) day.items.push({ id: uid('i'), ...structuredClone(x.add), std: k, cover: {} });
       }
       w.done = [...(w.done || []), k];
