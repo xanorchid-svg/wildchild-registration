@@ -23,6 +23,8 @@ const schoolDay = () => { const d = now(); return dow(d) > 4 ? add(monday(d), 7)
 const S = { me: null, d: null, date: schoolDay(), kidsView: 'day', chat: null, chatWith: null, people: null, pass: '' };
 
 const ERR = {
+  guest: ['Guests can look and take attendance only. Ask Alexandra or Lili for anything else.', 'Los invitados solo pueden ver y pasar lista. Pide a Alexandra o Lili lo demás.'],
+  guestname: ['Type your name (at least 2 letters).', 'Escribe tu nombre (al menos 2 letras).'],
   wrong: ['That password isn’t right. Check capital letters and try again.', 'Esa contraseña no es correcta. Revisa las mayúsculas e inténtalo de nuevo.'],
   wrongnow: ['The current password isn’t right.', 'La contraseña actual no es correcta.'], short: ['Use at least 8 characters.', 'Usa al menos 8 caracteres.'],
   locked: ['Too many tries. Wait 15 minutes and try again.', 'Demasiados intentos. Espera 15 minutos e inténtalo de nuevo.'],
@@ -52,7 +54,7 @@ async function act(op, b, msg) { try { const r = await api(op, b); await load();
 async function go(date) { const m = monday(S.date); S.date = date; render(); if (monday(date) !== m) { try { await load(); render(); } catch (e) { toast(say(e.message)); } } }
 
 // ---------- people and absences
-const P = (id) => S.d.staff.find((p) => p.id === id) || { id, name: t('Former teacher', 'Exdocente'), role: '', gone: true };
+const P = (id) => S.d.staff.find((p) => p.id === id) || (id === 'guest' ? { id, name: t('Guest', 'Invitado'), role: '' } : null) || { id, name: t('Former teacher', 'Exdocente'), role: '', gone: true };
 const isOut = (id, d) => S.d.absences.some((a) => a.staff === id && a.from <= d && a.to >= d);
 const outOn = (d) => [...new Set(S.d.absences.filter((a) => a.from <= d && a.to >= d).map((a) => a.staff))].map(P).filter((p) => !p.gone);
 const names = (ids) => { const l = ids.map((i) => P(i).name); return l.length < 2 ? l.join('') : l.slice(0, -1).join(', ') + t(' and ', ' y ') + l.at(-1); };
@@ -312,7 +314,7 @@ function team() {
 const langBtns = () => `<div class="lang" role="group" aria-label="Language / Idioma"><button data-lang="en" aria-pressed="${lang === 'en'}">EN</button><button data-lang="es" aria-pressed="${lang === 'es'}">ES</button></div>`;
 const LOGO = '<img src="/logo.png" alt="Wild Child Nosara" width="760" height="69">';
 const door = (inner) => `<div class="door"><div>${LOGO}${inner}${langBtns()}</div></div>`;
-const signin = () => door(S.people ? `<h1>${t('Who are you?', '¿Quién eres?')}</h1><p>${t('Tap your name. This device stays signed in.', 'Toca tu nombre. Este dispositivo queda conectado.')}</p><div class="whos">${[...S.people].sort(byName).map((p) => `<button data-iam="${esc(p.id)}" style="--c:${p.color}">${esc(p.name)}</button>`).join('')}</div><p class="err" role="alert"></p><p>${t('Not on the list? Ask Lili or Alexandra to add you.', '¿No estás en la lista? Pide a Lili o Alexandra que te agreguen.')}</p>`
+const signin = () => door(S.people ? `<h1>${t('Who are you?', '¿Quién eres?')}</h1><p>${t('Tap your name. This device stays signed in.', 'Toca tu nombre. Este dispositivo queda conectado.')}</p><div class="whos">${[...S.people].sort(byName).map((p) => `<button data-iam="${esc(p.id)}" style="--c:${p.color}">${esc(p.name)}</button>`).join('')}</div><form data-form="guest" class="guestf" style="margin-top:14px"><label>${t('Guest? Write your name', '¿Invitado? Escribe tu nombre')}<input name="guest" maxlength="40" autocomplete="name" required></label><button class="btn main" style="margin-top:4px">${t('Enter as guest', 'Entrar como invitado')}</button></form><p class="err" role="alert"></p><p>${t('Not on the list? Ask Lili or Alexandra to add you, or enter as a guest.', '¿No estás en la lista? Pide a Lili o Alexandra que te agreguen, o entra como invitado.')}</p>`
   : `<h1>${t('Teachers', 'Docentes')}</h1><form data-form="enter"><label>${t('Team password', 'Contraseña del equipo')}<input name="password" type="password" autocomplete="current-password" autocapitalize="none" spellcheck="false" required></label><label class="ck" style="margin-top:10px"><input type="checkbox" data-show>${t('Show password', 'Mostrar contraseña')}</label><p class="err" role="alert"></p><button class="btn main">${t('Continue', 'Continuar')}</button></form>`);
 
 const IC = { today: '<circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6l1.5 1.5M16.9 16.9l1.5 1.5M18.4 5.6l-1.5 1.5M7.1 16.9l-1.5 1.5"/>', kids: '<circle cx="8" cy="8" r="3"/><circle cx="17" cy="10" r="2.4"/><path d="M2.5 20c0-4 2.4-6.5 5.5-6.5s5.5 2.5 5.5 6.500M15 15c3.5-.8 6.5 1 6.5 5"/>', week: '<rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M8.5 3v4M15.5 3v4"/>', menu: '<path d="M4 11h16a8 8 0 0 1-16 0zM8 21h8M9 4c-1 1.5 1 2.5 0 4M14 4c-1 1.5 1 2.5 0 4"/>', messages: '<path d="M4 5h16v11H10l-5 4v-4H4z"/>', team: '<path d="M12 21C7 17 3.5 13.8 3.5 9.8 3.5 7 5.6 5 8 5c1.7 0 3.2.9 4 2.400C12.8 5.9 14.3 5 16 5c2.4 0 4.5 2 4.5 4.8 0 4-3.5 7.2-8.5 11.200z"/>' };
@@ -327,7 +329,7 @@ function render() {
   if (v === 'messages' && x && x !== 'all' && (P(x).gone || x === S.me.id)) { location.hash = '#messages'; return; }
   const keep = [...app.querySelectorAll('form[data-form]')].map((f) => [f.dataset.form, [...f.elements].filter((e) => e.name && e.type !== 'password').map((e) => [e.name, e.value])]), foc = document.activeElement?.name;
   const L = { today: t('Today', 'Hoy'), kids: t('Children', 'Niños'), week: t('Week', 'Semana'), menu: t('Menu', 'Menú'), messages: t('Messages', 'Mensajes'), team: t('Team', 'Equipo') };
-  app.innerHTML = `<header class="top"><div>${LOGO}<nav>${Object.keys(IC).map((k) => `<a href="#${k}" ${k === v ? 'aria-current="page"' : ''}><svg viewBox="0 0 24 24" aria-hidden="true">${IC[k]}</svg>${L[k]}${k === 'messages' && n ? `<span class="n">${n}</span>` : ''}</a>`).join('')}</nav><button class="sosb" data-sos>${t('Emergency', 'Emergencia')}</button>${langBtns()}</div></header>${{ today, kids, week, menu, messages, team }[v](x)}`;
+  app.innerHTML = `<header class="top"><div>${LOGO}<nav>${Object.keys(IC).filter((k) => !(S.me?.guest && ['messages', 'team'].includes(k))).map((k) => `<a href="#${k}" ${k === v ? 'aria-current="page"' : ''}><svg viewBox="0 0 24 24" aria-hidden="true">${IC[k]}</svg>${L[k]}${k === 'messages' && n ? `<span class="n">${n}</span>` : ''}</a>`).join('')}</nav><button class="sosb" data-sos>${t('Emergency', 'Emergencia')}</button>${langBtns()}</div></header>${S.me?.guest ? `<p class="guestbar">${t(`Signed in as ${esc(S.me.name)}: you can look and take attendance.`, `Entraste como ${esc(S.me.name)}: puedes ver y pasar lista.`)} <button class="btn small" data-logout>${t('Sign out', 'Salir')}</button></p>` : ''}${{ today, kids, week, menu, messages, team }[S.me?.guest && ['messages', 'team'].includes(v) ? 'today' : v](x)}`;
   document.title = (n ? `(${n}) ` : '') + L[v] + ' | Wild Child Teachers';
   if (navigator.setAppBadge) (n ? navigator.setAppBadge(n) : navigator.clearAppBadge()).catch(() => {});
   if (shown === key) { keep.forEach(([f, vs]) => { const e = $(`form[data-form="${f}"]`, app); if (e) vs.forEach(([k, val]) => { if (e.elements[k]) e.elements[k].value = val; }); }); if (foc) $(`form [name="${foc}"]`, app)?.focus({ preventScroll: true }); scrollTo(0, y); }
@@ -472,6 +474,7 @@ document.addEventListener('submit', async (e) => {
   const f = e.target, k = f.dataset.form; if (!k) return; e.preventDefault();
   const v = Object.fromEntries(new FormData(f)), err = $('.err', f), btn = $('button.main,button', f); if (btn.disabled) return; btn.disabled = true; if (err) err.textContent = '';
   try {
+    if (k === 'guest') { await api('login', { password: S.pass, guest: v.guest }); S.pass = ''; S.people = null; await load(); render(); return; }
     if (k === 'enter') { checkPush(); S.people = (await api('enter', v)).people; S.pass = v.password; render(); }
     if (k === 'post') { await api('post', v); f.reset(); await load(); render(); toast(t('Posted.', 'Publicada.')); }
     if (k === 'phone') { await api('phone', v); await load(); render(); toast(t('Number saved.', 'Número guardado.')); }

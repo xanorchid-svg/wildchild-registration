@@ -74,7 +74,10 @@ const ids = (v) => [...new Set([].concat(v || []).filter((x) => typeof x === 'st
 const inbox = (id) => `inbox/${id}.json`;
 const pair = (a, b) => `messages/${[a, b].sort().join('__')}.json`;
 const person = (doc, id) => { const p = doc.people.find((x) => x.id === id); if (!p) throw new Bad('person'); return p; };
-const pub = (p) => ({ id: p.id, name: p.name, role: p.role, roleEs: p.roleEs || '', admin: p.admin, phone: p.phone, color: colorOf(p), photo: photoOf(p), joined: !!p.seen });
+const guestOf = (name) => ({ id: 'guest', name: `${name} (guest)`, role: 'Guest', roleEs: 'Invitado', guest: true, admin: false });
+const GUEST_OK = ['load', 'mark'];
+const GUEST_KEEP = 12 * 3600e3;
+const pub = (p) => ({ id: p.id, name: p.name, role: p.role, roleEs: p.roleEs || '', admin: p.admin, phone: p.phone, color: colorOf(p), photo: photoOf(p), joined: !!p.seen, ...(p.guest ? { guest: true } : {}) });
 
 async function who(req, res) {
   const m = (req.headers.cookie || '').match(/(?:^|;\s*)wct=([^;]+)/);
@@ -83,7 +86,10 @@ async function who(req, res) {
   if (i < 0 || !same(sign(b), m[1].slice(i + 1))) return null;
   const [id, ver, pwv, exp] = b.split('.');
   if (!(Number(exp) > Date.now())) return null;
-  const d = await getStaff(), p = d.people.find((x) => x.id === id);
+  const d = await getStaff();
+  // Guests (Xan, Dec 20): no account, just the name they typed. They can look and take attendance, nothing else.
+  if (id.startsWith('g~')) { if (String(d.pwv || 0) !== pwv) return null; const name = Buffer.from(id.slice(2), 'base64url').toString('utf8'); return guestOf(name); }
+  const p = d.people.find((x) => x.id === id);
   if (!p || String(p.ver) !== ver || String(d.pwv || 0) !== pwv) return null;
   // Every visit renews the sign-in, so a device that's used stays signed in.
   if (res && Number(exp) - Date.now() < KEEP - 864e5) startSession(res, p, d);
@@ -125,7 +131,7 @@ async function standing(m) {
   });
 }
 const PW_OWNER = 'alexandra';
-const stamp = (me) => ({ by: me.id, at: Date.now() });
+const stamp = (me) => ({ by: me.id, at: Date.now(), ...(me.guest ? { byName: me.name } : {}) });
 const needAdmin = (me) => { if (!me.admin) throw new Bad('admin', 403); };
 const mustStaff = async (id) => { person(await getStaff(), id); return id; };
 
@@ -135,7 +141,14 @@ const open = {
   async enter(b, req) { const d = await checkPassword(b, req); return { people: d.people.map((p) => ({ id: p.id, name: p.name, color: colorOf(p) })) }; },
   // Step 2: who you are.
   async login(b, req, res) {
-    const d = await checkPassword(b, req), p = person(d, b.id);
+    const d = await checkPassword(b, req);
+    if (b.guest !== undefined) {
+      const name = S(b.guest, 40).replace(/\s+/g, ' ').trim(); if (name.length < 2) throw new Bad('guestname');
+      const g = `g~${Buffer.from(name, 'utf8').toString('base64url')}.0.${d.pwv || 0}.${Date.now() + GUEST_KEEP}`;
+      setCookie(res, `${g}.${sign(g)}`, GUEST_KEEP / 1000);
+      return { me: { ...pub(guestOf(name)), joined: true } };
+    }
+    const p = person(d, b.id);
     // Noting the first sign-in is a nicety: never let it stop someone getting in.
     if (!p.seen) await editStaff((x) => { person(x, p.id).seen = true; }).catch((e) => console.error('[seen]', e.message));
     startSession(res, p, d);
@@ -334,6 +347,7 @@ export default async function handler(req, res) {
     if (Object.hasOwn(open, b.op)) return res.status(200).json(await open[b.op](b, req, res));
     const me = await who(req, res); if (!me) throw new Bad('signin', 401);
     if (!Object.hasOwn(ops, b.op)) throw new Bad('op', 404);
+    if (me.guest && !GUEST_OK.includes(b.op)) throw new Bad('guest', 403);
     return res.status(200).json(await ops[b.op](me, b, res));
   } catch (e) {
     if (e instanceof Bad) return res.status(e.status).json({ error: e.message });
