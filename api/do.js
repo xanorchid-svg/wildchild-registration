@@ -4,7 +4,7 @@ import { read, update } from '../lib/store.js';
 import { roster, lunchFix } from '../lib/roster.js';
 import { harmony } from '../lib/harmony.js';
 import { pushReady, cleanSub, addSub, dropSub, notify, tell, DUTY, dayName, hm } from '../lib/push.js';
-import { STAFF, MENU, WEEKS, NEW_PEOPLE, NEW_PEOPLE_2, NEW_PEOPLE_3, NEW_PEOPLE_4, NEW_PEOPLE_5, GONE, STANDING, COLORS, colorOf, photoOf, ROLES, DUTY_RULES, isOldRule, CLOSED, CLOSED_NOTE, ONCE_DUTIES } from '../lib/seed.js';
+import { STAFF, MENU, WEEKS, NEW_PEOPLE, NEW_PEOPLE_2, NEW_PEOPLE_3, NEW_PEOPLE_4, NEW_PEOPLE_5, GONE, STANDING, COLORS, colorOf, photoOf, ROLES, DUTY_RULES, isOldRule, CLOSED, CLOSED_NOTE, ONCE_DUTIES, ONCE_CLASSES } from '../lib/seed.js';
 
 class Bad extends Error { constructor(code, status = 400) { super(code); this.status = status; } }
 const COOKIE = 'wct', KEEP = 390 * 864e5;
@@ -122,6 +122,22 @@ async function onceDuties(m) {
     for (const x of mine) { if ((w.done || []).includes(x.key)) continue; Object.assign(((w.duties ||= {})[x.date] ||= {}), structuredClone(x.set)); w.done = [...(w.done || []), x.key]; }
   });
 }
+// One-time class changes (ONCE_CLASSES in lib/seed.js), applied once per key, after the standing classes.
+async function onceClasses(m) {
+  const mine = ONCE_CLASSES.filter((x) => monday(x.date) === m), keys = [...new Set(mine.map((x) => x.key))];
+  if (!mine.length) return; const cur = await read(weekName(m), weekSeed(m)); if (keys.every((k) => (cur.done || []).includes(k))) return;
+  await update(weekName(m), weekSeed(m), (w) => {
+    for (const k of keys) {
+      if ((w.done || []).includes(k)) continue;
+      for (const x of mine.filter((y) => y.key === k)) {
+        const day = (w.days[x.date] ||= { theme: '', items: [] });
+        if (x.drop) day.items = day.items.filter((i) => i.std !== x.drop);
+        if (x.add) day.items.push({ id: uid('i'), ...structuredClone(x.add), std: k, cover: {} });
+      }
+      w.done = [...(w.done || []), k];
+    }
+  });
+}
 async function chatDuties(m) {
   const j = firstAbsences(), mine = j && Array.isArray(j.duties) ? j.duties.filter((x) => isDate(x.date) && monday(x.date) === m && ROLES.includes(x.role)) : [];
   if (!mine.length || ((await read(weekName(m), weekSeed(m))).done || []).includes(j.key)) return;
@@ -177,6 +193,7 @@ const ops = {
     await chatDuties(m).catch((e) => console.error('[duties]', e.message));
     await standing(m).catch((e) => console.error('[standing]', e.message));
     await onceDuties(m).catch((e) => console.error('[once]', e.message));
+    await onceClasses(m).catch((e) => console.error('[onceClasses]', e.message));
     const [staff, kids, shared, week, box, sat] = await Promise.all([getStaff(), roster(), getShared(), read(weekName(m), weekSeed(m)), read(inbox(me.id), { threads: {} }), harmony()]);
     const menu = shared.menu, colors = COLORS, pays = me.admin || me.id === 'jennifer';
     // People in GONE are hidden everywhere (Xan, Dec 20: Karen asked to be removed): classes, duties, days off, notes, events and chats.
