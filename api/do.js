@@ -4,7 +4,7 @@ import { read, update } from '../lib/store.js';
 import { roster, lunchFix } from '../lib/roster.js';
 import { harmony } from '../lib/harmony.js';
 import { pushReady, cleanSub, addSub, dropSub, notify, tell, DUTY, dayName, hm } from '../lib/push.js';
-import { STAFF, MENU, WEEKS, NEW_PEOPLE, NEW_PEOPLE_2, NEW_PEOPLE_3, NEW_PEOPLE_4, NEW_PEOPLE_5, GONE, STANDING, COLORS, colorOf, photoOf, ROLES, DUTY_RULES, isOldRule, CLOSED, ONCE_DUTIES } from '../lib/seed.js';
+import { STAFF, MENU, WEEKS, NEW_PEOPLE, NEW_PEOPLE_2, NEW_PEOPLE_3, NEW_PEOPLE_4, NEW_PEOPLE_5, GONE, STANDING, COLORS, colorOf, photoOf, ROLES, DUTY_RULES, isOldRule, CLOSED, CLOSED_NOTE, ONCE_DUTIES } from '../lib/seed.js';
 
 class Bad extends Error { constructor(code, status = 400) { super(code); this.status = status; } }
 const COOKIE = 'wct', KEEP = 390 * 864e5;
@@ -187,7 +187,7 @@ const ops = {
     shared.posts = shared.posts.filter((x) => !gone(x.by)).map((x) => ({ ...x, replies: (x.replies || []).filter((r) => !gone(r.by)) }));
     const away = {}, duties = Object.fromEntries(dates.map((d) => { const o = dutiesOn(week, shared, staff, d, away); return [d, Object.fromEntries(Object.entries(o || {}).map(([k, v]) => [k, keep(v)]))]; }));
     return {
-      me: pub(me), colors, vapid: pushReady() ? process.env.VAPID_PUBLIC : '', monday: m, staff: staff.people.map(pub), roster: { ...kids, kids: withLunch(kids.kids, shared) }, added: withLunch(shared.added, shared), week: { ...week, duties, away }, closed: dates.filter((d) => CLOSED.includes(d)),
+      me: pub(me), colors, vapid: pushReady() ? process.env.VAPID_PUBLIC : '', monday: m, staff: staff.people.map(pub), roster: { ...kids, kids: withLunch(kids.kids, shared) }, added: withLunch(shared.added, shared), week: { ...week, duties, away }, closed: dates.filter((d) => CLOSED.includes(d)), closedNote: Object.fromEntries(dates.filter((d) => CLOSED_NOTE[d]).map((d) => [d, CLOSED_NOTE[d]])),
       menu: dates.map((d, i) => ({ ...menu.usual[i], ...((menu.weeks[m] || {})[i] || {}), special: !!(menu.weeks[m] || {})[i] })),
       absences: shared.absences.filter((a) => a.to >= add(m, -7)), events: shared.events.filter((e) => e.date >= add(m, -7)), posts: shared.posts, threads: box.threads,
       harmony: { updated: sat.updated, live: sat.live, list: sat.list.filter((x) => x.date >= m).map(({ paid, ...x }) => (pays ? { ...x, paid } : x)) },

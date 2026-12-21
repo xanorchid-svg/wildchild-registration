@@ -162,9 +162,11 @@ function plan(d) {
     return `<li class="${i.staff.length ? 'col1' : ''}" ${bar(i.staff)}><time>${hm(i.from)}${i.to ? '–' + hm(i.to) : ''}</time><div><button class="edit" data-item="${i.id}" data-d="${d}" aria-label="${esc(t('Edit', 'Editar') + ' ' + ttl(i))}">${esc(ttl(i))}</button>${i.staff.length ? `<div class="pills">${i.staff.map(pill).join('')}${mine ? `<span class="tag">${t('You', 'Tú')}</span>` : ''}</div>` : ''}${nte(i) ? `<div class="mute">${esc(nte(i))}</div>` : ''}${coverLine(i, d)}</div></li>`;
   }).join('')}</ul>` : `<p class="mute">${t('Nothing planned yet.', 'Aún no hay nada planeado.')}</p>`}`;
 }
-function food(d) { const m = S.d.menu[dow(d)]; return [['snack', t('Snack', 'Merienda')], ['lunch', t('Lunch', 'Almuerzo')]].map(([k, l]) => `<p class="food"><b>${l}</b> ${esc(t(m[k], m[k + 'Es'] || m[k]))}</p>`).join(''); }
+const isClosed = (d) => (S.d.closed || []).includes(d);
+const closedMsg = (d) => { const n = (S.d.closedNote || {})[d]; return `<p class="closedday">${t('School is closed', 'No hay escuela')}${n ? ` · ${esc(t(n[0], n[1]))}` : ''}</p>`; };
+function food(d) { if (isClosed(d)) return closedMsg(d); const m = S.d.menu[dow(d)]; return [['snack', t('Snack', 'Merienda')], ['lunch', t('Lunch', 'Almuerzo')]].map(([k, l]) => `<p class="food"><b>${l}</b> ${esc(t(m[k], m[k + 'Es'] || m[k]))}</p>`).join(''); }
 function duties(d) {
-  if ((S.d.closed || []).includes(d)) return `<p class="mute">${t('School is closed. No kitchen duties.', 'No hay escuela. No hay turnos de cocina.')}</p>`;
+  if (isClosed(d)) return '';
   const u = duty(d);
   const SHORT = { snack: t('Prep', 'Preparar'), snackServe: t('Serving, before', 'Servir, antes'), snackClean: t('Cleanup, after', 'Limpiar, después'), prep: t('Prep', 'Preparar'), lunchServe: t('Serving, before', 'Servir, antes'), lunch: t('With the kids', 'Con los niños'), lunchClean: t('Cleanup, after', 'Limpiar, después') };
   const row = (k) => {
@@ -245,7 +247,7 @@ function week() {
 
 function menu() {
   const m = monday(S.date);
-  return `<main class="wide"><h1>${t('Menu and duty', 'Menú y turnos')}</h1>${weekNav()}<div class="cols mdays">${[0, 1, 2, 3, 4].map((i) => add(m, i)).map((d) => `<div class="col ${d === now() ? 'now' : ''}"><div class="head"><h2>${cap(fmt(d, { weekday: 'long' }))}</h2><span class="mute">${md(d)}${d === now() ? `<span class="tag">${t('Today', 'Hoy')}</span>` : ''}</span></div>${food(d)}<button class="link" data-menu="${d}">${t('Edit menu', 'Editar menú')}</button>${duties(d)}</div>`).join('')}</div></main>`;
+  return `<main class="wide"><h1>${t('Menu and duty', 'Menú y turnos')}</h1>${weekNav()}<div class="cols mdays">${[0, 1, 2, 3, 4].map((i) => add(m, i)).map((d) => `<div class="col ${d === now() ? 'now' : ''}"><div class="head"><h2>${cap(fmt(d, { weekday: 'long' }))}</h2><span class="mute">${md(d)}${d === now() ? `<span class="tag">${t('Today', 'Hoy')}</span>` : ''}</span></div>${food(d)}${isClosed(d) ? '' : `<button class="link" data-menu="${d}">${t('Edit menu', 'Editar menú')}</button>`}${duties(d)}</div>`).join('')}</div></main>`;
 }
 
 const seenNotes = () => Number(store.getItem('wc-notes-' + S.me.id) || 0) || Date.now() - 864e5;
