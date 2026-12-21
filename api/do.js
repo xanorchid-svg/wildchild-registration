@@ -99,11 +99,16 @@ async function who(req, res) {
 const weekName = (m) => `weeks/${m}.json`;
 const weekSeed = (m) => ({ days: {}, duties: {}, marks: {}, ...structuredClone(WEEKS[m] || {}) });
 // Who has each kitchen duty on a date: this week's choice (null = nobody), else the standing rule. People who left don't count.
-function dutiesOn(w, shared, staff, d) {
+// Someone who said they'll be out on a date is taken off that day's duties (Xan, Dec 20).
+const outOn = (shared, id, d) => (shared.absences || []).some((a) => a.staff === id && a.from <= d && a.to >= d);
+function dutiesOn(w, shared, staff, d, away) {
   const set = (w.duties || {})[d] || {}, out = {};
   for (const r of ROLES) {
     const who = r in set ? set[r] : shared.rules.filter((x) => x.role === r && x.dow === dow(d) && x.from <= d).sort((a, b) => a.from.localeCompare(b.from)).at(-1)?.staff;
-    const l = ids(who).filter((id) => staff.people.some((p) => p.id === id)); if (l.length) out[r] = l;
+    const all = ids(who).filter((id) => staff.people.some((p) => p.id === id)), l = all.filter((id) => !outOn(shared, id, d));
+    if (l.length) out[r] = l;
+    // Everyone on this duty is out: note who, so the site can say it needs cover.
+    else if (all.length && away) (away[d] ||= {})[r] = all;
   }
   return out;
 }
@@ -170,9 +175,9 @@ const ops = {
     for (const g of GONE) delete box.threads[g];
     shared.absences = shared.absences.filter((a) => !gone(a.staff)); shared.events = shared.events.filter((e) => !gone(e.by));
     shared.posts = shared.posts.filter((x) => !gone(x.by)).map((x) => ({ ...x, replies: (x.replies || []).filter((r) => !gone(r.by)) }));
-    const duties = Object.fromEntries(dates.map((d) => { const o = dutiesOn(week, shared, staff, d); return [d, Object.fromEntries(Object.entries(o || {}).map(([k, v]) => [k, keep(v)]))]; }));
+    const away = {}, duties = Object.fromEntries(dates.map((d) => { const o = dutiesOn(week, shared, staff, d, away); return [d, Object.fromEntries(Object.entries(o || {}).map(([k, v]) => [k, keep(v)]))]; }));
     return {
-      me: pub(me), colors, vapid: pushReady() ? process.env.VAPID_PUBLIC : '', monday: m, staff: staff.people.map(pub), roster: { ...kids, kids: withLunch(kids.kids, shared) }, added: withLunch(shared.added, shared), week: { ...week, duties },
+      me: pub(me), colors, vapid: pushReady() ? process.env.VAPID_PUBLIC : '', monday: m, staff: staff.people.map(pub), roster: { ...kids, kids: withLunch(kids.kids, shared) }, added: withLunch(shared.added, shared), week: { ...week, duties, away },
       menu: dates.map((d, i) => ({ ...menu.usual[i], ...((menu.weeks[m] || {})[i] || {}), special: !!(menu.weeks[m] || {})[i] })),
       absences: shared.absences.filter((a) => a.to >= add(m, -7)), events: shared.events.filter((e) => e.date >= add(m, -7)), posts: shared.posts, threads: box.threads,
       harmony: { updated: sat.updated, live: sat.live, list: sat.list.filter((x) => x.date >= m).map(({ paid, ...x }) => (pays ? { ...x, paid } : x)) },

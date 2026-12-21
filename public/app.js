@@ -79,7 +79,7 @@ function gaps(d) {
   const g = [];
   items(d).forEach((i) => i.staff.forEach((s) => { if (isOut(s, d) && !(i.cover || {})[s]) g.push({ d, i, s }); }));
   // A duty needs cover when everyone who has it is out.
-  ROLES.forEach((m) => { const l = duty(d)[m] || []; if (l.length && l.every((s) => isOut(s, d))) g.push({ d, m, s: l[0], all: l }); });
+  ROLES.forEach((m) => { const l = ((S.d.week.away || {})[d] || {})[m] || []; if (l.length && !(duty(d)[m] || []).length) g.push({ d, m, s: l[0], all: l }); });
   return g;
 }
 
