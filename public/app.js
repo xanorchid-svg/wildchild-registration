@@ -59,7 +59,7 @@ const P = (id) => S.d.staff.find((p) => p.id === id) || (id === 'guest' ? { id, 
 const isOut = (id, d) => S.d.absences.some((a) => a.staff === id && a.from <= d && a.to >= d);
 const outOn = (d) => [...new Set(S.d.absences.filter((a) => a.from <= d && a.to >= d).map((a) => a.staff))].map(P).filter((p) => !p.gone);
 const names = (ids) => { const l = ids.map((i) => P(i).name); return l.length < 2 ? l.join('') : l.slice(0, -1).join(', ') + t(' and ', ' y ') + l.at(-1); };
-const items = (d) => [...(((S.d.week.days || {})[d] || {}).items || [])].sort((a, b) => (a.from + (a.to || '99')).localeCompare(b.from + (b.to || '99')));
+const items = (d) => [...(((S.d.week.days || {})[d] || {}).items || [])].sort((a, b) => ((a.from || '99') + (a.to || '')).localeCompare((b.from || '99') + (b.to || '')));
 const ttl = (i) => t(i.title, i.es || i.title), nte = (i) => t(i.note || i.noteEs, i.noteEs || i.note);
 const duty = (d) => (S.d.week.duties || {})[d] || {};
 const ROLES = ['snack', 'snackServe', 'snackClean', 'prep', 'lunchServe', 'lunch', 'lunchClean'];
