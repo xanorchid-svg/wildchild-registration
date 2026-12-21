@@ -124,6 +124,7 @@ async function standing(m) {
     for (const x of want) if (!w.std.includes(x.k)) { (w.days[x.d] ||= { theme: '', items: [] }).items.push({ id: uid('i'), ...structuredClone(x.r.item), std: x.r.key, cover: {} }); w.std.push(x.k); }
   });
 }
+const PW_OWNER = 'alexandra';
 const stamp = (me) => ({ by: me.id, at: Date.now() });
 const needAdmin = (me) => { if (!me.admin) throw new Bad('admin', 403); };
 const mustStaff = async (id) => { person(await getStaff(), id); return id; };
@@ -313,7 +314,8 @@ const ops = {
     return { id: out };
   },
   async password(me, b, res) {
-    needAdmin(me); const n = typeof b.next === 'string' ? b.next.trim() : ''; if (n.length < 8 || n.length > 100) throw new Bad('short');
+    // Only Alexandra can change the team password (Xan, Dec 20).
+    if (me.id !== PW_OWNER) throw new Bad('admin', 403); const n = typeof b.next === 'string' ? b.next.trim() : ''; if (n.length < 8 || n.length > 100) throw new Bad('short');
     if (!passwordOk(await getStaff(), b.now)) throw new Bad('wrongnow');
     const { doc, out } = await editStaff((d) => { d.pw = hashPin(n); d.pwv = (d.pwv || 0) + 1; return person(d, me.id); });
     startSession(res, out, doc);
