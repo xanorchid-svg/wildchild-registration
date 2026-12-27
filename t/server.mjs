@@ -8,13 +8,14 @@ process.env.HARMONY_COPY = JSON.stringify({ updated: '2026-12-17T16:10:00Z', lis
 process.env.CRON_SECRET = 'cron-test'; process.env.LUNCH_FIXES = '{"luna testerson":false}'; process.env.FIRST_ABSENCES = JSON.stringify({ key: 'k1', list: [{ id: 'o-a', staff: 'flor', from: '2027-02-01', to: '2027-02-12', note: '', by: 'alexandra', at: 1 }], duties: [{ date: '2027-01-06', role: 'prep', staff: ['flor'] }, { date: '2027-01-06', role: 'snack', staff: ['tefi'], add: true }] });
 const { default: daily } = await import('../api/daily.js');
 const { default: h } = await import('../api/do.js');
+const { default: plan } = await import('../api/plan.js');
 const T = { '.html':'text/html','.js':'text/javascript','.css':'text/css','.png':'image/png','.woff2':'font/woff2','.webmanifest':'application/manifest+json','.svg':'image/svg+xml' };
 const csp = JSON.parse(fs.readFileSync(new URL('../vercel.json', import.meta.url))).headers[0].headers.find(x=>x.key.startsWith('Content')).value;
 http.createServer(async (q, s) => {
   const u = new URL(q.url, 'http://x');
   if (u.pathname === '/fake') { s.setHeader('content-type','application/json'); return s.end(JSON.stringify(F)); }
   if (u.pathname === '/api/daily') { s.status = (c) => { s.statusCode = c; return s; }; s.json = (j) => { s.setHeader('content-type','application/json'); s.end(JSON.stringify(j)); }; return daily(q, s); }
-  if (u.pathname === '/api/do') { let b=''; for await (const c of q) b+=c; try { q.body = JSON.parse(b); } catch {} s.status = (c) => { s.statusCode = c; return s; }; s.json = (j) => { s.setHeader('content-type','application/json'); s.end(JSON.stringify(j)); }; return h(q, s); }
+  if (u.pathname === '/api/do' || u.pathname === '/api/plan') { let b=''; for await (const c of q) b+=c; try { q.body = JSON.parse(b); } catch {} s.status = (c) => { s.statusCode = c; return s; }; s.json = (j) => { s.setHeader('content-type','application/json'); s.end(JSON.stringify(j)); }; return (u.pathname === '/api/plan' ? plan : h)(q, s); }
   const f = path.join('public', u.pathname === '/' ? 'index.html' : path.normalize(u.pathname));
   if (!fs.existsSync(f)) { s.statusCode = 404; return s.end(); }
   s.setHeader('content-type', T[path.extname(f)] || 'application/octet-stream'); s.setHeader('Content-Security-Policy', csp); s.end(fs.readFileSync(f));
