@@ -178,6 +178,15 @@ function duties(d) {
   return [[t('Snack duties', 'Turnos de merienda'), ['snack', 'snackServe', 'snackClean']], [t('Lunch duties', 'Turnos de almuerzo'), ['prep', 'lunchServe', 'lunch', 'lunchClean']]].map(([h, ks]) => { const l = ks.map(row).join(''); return l ? `<h3 class="dh">${h}</h3><ul class="duties">${l}</ul>` : ''; }).join('');
 }
 
+// Cleaning schedule (Xan, Dec 29, 2026): the same every week from Dec 28. Key: 0 = Monday. To change it, edit here.
+const CLEAN_FROM = '2026-12-28';
+const CLEANING = () => {
+  const dome = t('Dome', 'Domo'), yurt = 'Yurt', bath = t('Bathrooms', 'Baños'), deep = t('Deep clean', 'Limpieza profunda');
+  return { 0: ['6–9 am', [dome, yurt, bath], t('Basic clean', 'Limpieza básica')], 1: ['3–5 pm', [yurt, bath], deep], 2: ['3–5 pm', [dome], deep], 3: ['3–5 pm', [yurt, bath], deep] };
+};
+const cleanRow = (d, day) => { const c = CLEANING()[dow(d)]; return c && d >= CLEAN_FROM && !isClosed(d) ? `<li><span class="job">${day ? cap(fmt(d, { weekday: 'long' })) + (d === now() ? ` <span class="tag">${t('Today', 'Hoy')}</span>` : '') + '<br>' : ''}${c[0]}</span><span class="what">${c[1].join(', ')}<br><span class="mute">${c[2]}</span></span></li>` : ''; };
+const cleanWeek = (m) => { const l = [0, 1, 2, 3, 4].map((i) => cleanRow(add(m, i), true)).join(''); return l ? `<section id="cleaning"><h2>${t('Cleaning schedule', 'Horario de limpieza')}</h2><ul class="duties clean">${l}</ul></section>` : ''; };
+
 // ---------- pages
 function today() {
   const d = schoolDay(), c = tally(d), g = gaps(d), out = outOn(d), sat = add(monday(now()), 5), hs = sat >= now() ? S.d.harmony.list.filter((h) => h.date === sat) : [];
@@ -190,6 +199,7 @@ function today() {
   ${g.length ? `<div class="alert"><h3>${t('Needs cover', 'Falta quien cubra')}</h3><ul>${g.map((x) => `<li><span>${esc(x.i ? `${hm(x.i.from)} ${ttl(x.i)}` : MEAL[x.m]())}<br><span class="mute">${esc((x.all || []).length > 1 ? t(`${names(x.all)} are out`, `${names(x.all)} no estarán`) : t(`${P(x.s).name} is out`, `${P(x.s).name} no estará`))}</span></span>${(x.all || [x.s]).includes(S.me.id) ? '' : x.i ? `<button class="btn small" data-cover="${x.i.id}" data-for="${x.s}" data-d="${d}">${t('I’ll cover', 'Yo cubro')}</button>` : `<button class="btn small" data-take="${x.m}" data-d="${d}">${t('I’ll take it', 'Yo lo hago')}</button>`}</li>`).join('')}</ul></div>` : ''}
   <section><div class="head"><h2>${t('The day', 'El día')}</h2></div>${plan(d)}</section>
   <section><div class="head"><h2>${t('Menu and duty', 'Menú y turnos')}</h2><a href="#menu">${t('See the week', 'Ver la semana')}</a></div>${food(d)}<div class="pills" style="margin-top:10px">${ROLES.filter((k) => duty(d)[k]).map((k) => `<span class="who1">${MEAL[k]()} ${duty(d)[k].map(pill).join('')}</span>`).join('') || `<span class="mute">${t('No one is on kitchen duty yet.', 'Nadie tiene turno de cocina todavía.')}</span>`}</div></section>
+  <section><div class="head"><h2>${t('Cleaning', 'Limpieza')}</h2><a href="#week">${t('See the week', 'Ver la semana')}</a></div>${cleanRow(d) ? `<ul class="duties clean">${cleanRow(d)}</ul>` : `<p class="mute">${t('No cleaning scheduled.', 'No hay limpieza programada.')}</p>`}</section>
   <section><div class="head"><h2>${t('Who’s out', 'Quién no estará')}</h2><button class="btn small" data-out>${t('I’ll be out', 'No estaré')}</button></div><p class="pills">${out.length ? out.map((p) => pill(p.id)).join('') : t('Everyone is in today.', 'Hoy están todos.')}</p></section>
   ${helpers().length ? `<section><h2>${t('Maintenance & grounds', 'Mantenimiento y terreno')}</h2><p class="mute" style="margin-top:6px">${t('Ask them for help with building, water, compost and repairs.', 'Pídeles ayuda con construcción, agua, compost y reparaciones.')}</p><ul class="list big">${helpers().map(helperRow).join('')}</ul></section>` : ''}
   <section><div class="head"><h2>${t('Coming up', 'Próximamente')}</h2><button class="link" data-addev="${now()}">${t('Add event', 'Agregar evento')}</button></div>${(() => { const c = comingUp(); return c ? `<ul class="cals">${c}</ul>` : `<p class="mute">${t('No events or birthdays in the next two weeks.', 'No hay eventos ni cumpleaños en las próximas dos semanas.')}</p>`; })()}</section>
@@ -242,6 +252,7 @@ function week() {
   ${out.length ? `<p class="note bad">${t('Out: ', 'No estarán: ')}${esc(names(out.map((p) => p.id)))}</p>` : ''}
   ${calCol(d)}
   <div style="margin-top:14px">${plan(d)}</div><button class="link" data-item="" data-d="${d}">${t('Add to schedule', 'Agregar al horario')}</button></div>`; }).join('')}</div>
+  ${cleanWeek(m)}
   ${S.d.week.edited ? `<p class="mute" style="margin-top:22px">${t('Schedule last changed by', 'Último cambio por')} ${esc(P(S.d.week.edited.by).name)}, ${at(S.d.week.edited.at)}</p>` : ''}</main>`;
 }
 
