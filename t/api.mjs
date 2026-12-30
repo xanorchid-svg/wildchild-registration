@@ -1,7 +1,7 @@
 const B='http://localhost:4173/api/do'; let n=0,f=0; const ok=(c,m)=>{n++; if(!c){f++;console.log('FAIL',m)}};
 const mk=()=>{let ck='';return async(op,b={},h={})=>{const r=await fetch(B,{method:'POST',headers:{'content-type':'application/json',cookie:ck,...h},body:JSON.stringify({op,...b})});const s=r.headers.get('set-cookie');if(s)ck=s.split(';')[0];return{s:r.status,j:await r.json(),ck}}};
 const x=mk(), anon=mk(), d='2026-12-17';
-ok((await anon('load',{date:d})).s===401,'anon blocked'); const PW='Test-Password9'; ok((await anon('enter',{password:'nope'})).s===401,'bad pw'); ok((await anon('enter',{})).s===401,'no pw'); ok((await anon('login',{id:'lili'})).s===401,'no login without pw'); ok((await anon('enter',{password:PW})).j.people.length===23,'names after pw');
+ok((await anon('load',{date:d})).s===401,'anon blocked'); const PW='Test-Password9'; ok((await anon('enter',{password:'nope'})).s===401,'bad pw'); ok((await anon('enter',{})).s===401,'no pw'); ok((await anon('login',{id:'lili'})).s===401,'no login without pw'); ok((await anon('enter',{password:PW})).j.people.length===21,'names after pw');
 const who=async(id)=>{const u=mk(); ok((await u('login',{password:PW,id})).j.me?.id===id,'login '+id); return u}; ok((await x('login',{password:PW,id:'alexandra'})).s===200,'login'); ok((await x('login',{password:PW,id:'zzz'})).s===400,'unknown person');
 const L=async(u,dd=d)=>(await u('load',{date:dd})).j; let D=await L(x);
 ok(D.roster.kids.length===12,'roster'); ok(!/"(pw|pwv|seen|ver)"/.test(JSON.stringify(D)),'no secrets');

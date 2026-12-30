@@ -3,7 +3,7 @@
 import { read, update } from '../lib/store.js';
 import { roster } from '../lib/roster.js';
 import { tell, hm } from '../lib/push.js';
-import { STAFF } from '../lib/seed.js';
+import { STAFF, HIDDEN } from '../lib/seed.js';
 
 const D = (s) => new Date(s + 'T12:00:00Z');
 const add = (s, n) => new Date(D(s).getTime() + n * 864e5).toISOString().slice(0, 10);
@@ -23,7 +23,7 @@ export default async function handler(req, res) {
   const name = (id) => (staff.people.find((p) => p.id === id) || {}).name;
   const bdays = kids.kids.filter((k) => birthdayOn(k.birthday, today) && around(k, today));
   const events = (shared.events || []).filter((e) => e.date === today).sort((a, b) => (a.from || '').localeCompare(b.from || ''));
-  const out = [...new Set((shared.absences || []).filter((a) => a.from <= today && a.to >= today).map((a) => a.staff))].map(name).filter(Boolean);
+  const out = [...new Set((shared.absences || []).filter((a) => a.from <= today && a.to >= today && !HIDDEN.includes(a.staff)).map((a) => a.staff))].map(name).filter(Boolean);
   if (!bdays.length && !events.length && !out.length) return res.status(200).json({ sent: false });
   const { out: first } = await update(`daily/${today}.json`, {}, (d) => { if (d.sent) return false; d.sent = Date.now(); return true; });
   if (!first) return res.status(200).json({ sent: 'already' });

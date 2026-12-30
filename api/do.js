@@ -4,7 +4,7 @@ import { read, update } from '../lib/store.js';
 import { roster, lunchFix } from '../lib/roster.js';
 import { harmony } from '../lib/harmony.js';
 import { pushReady, cleanSub, addSub, dropSub, notify, tell, DUTY, dayName, hm } from '../lib/push.js';
-import { STAFF, MENU, WEEKS, NEW_PEOPLE, NEW_PEOPLE_2, NEW_PEOPLE_3, NEW_PEOPLE_4, NEW_PEOPLE_5, NEW_PEOPLE_6, GONE, STANDING, COLORS, colorOf, photoOf, ROLES, DUTY_RULES, isOldRule, CLOSED, CLOSED_NOTE, ONCE_DUTIES, ONCE_CLASSES } from '../lib/seed.js';
+import { STAFF, MENU, WEEKS, NEW_PEOPLE, NEW_PEOPLE_2, NEW_PEOPLE_3, NEW_PEOPLE_4, NEW_PEOPLE_5, NEW_PEOPLE_6, GONE, HIDDEN, STANDING, COLORS, colorOf, photoOf, ROLES, DUTY_RULES, isOldRule, CLOSED, CLOSED_NOTE, ONCE_DUTIES, ONCE_CLASSES } from '../lib/seed.js';
 
 class Bad extends Error { constructor(code, status = 400) { super(code); this.status = status; } }
 const COOKIE = 'wct', KEEP = 390 * 864e5;
@@ -81,7 +81,7 @@ const person = (doc, id) => { const p = doc.people.find((x) => x.id === id); if 
 const guestOf = (name) => ({ id: 'guest', name: `${name} (guest)`, role: 'Guest', roleEs: 'Invitado', guest: true, admin: false });
 const GUEST_OK = ['load', 'mark'];
 const GUEST_KEEP = 12 * 3600e3;
-const pub = (p) => ({ id: p.id, name: p.name, role: p.role, roleEs: p.roleEs || '', admin: p.admin, phone: p.phone, color: colorOf(p), photo: photoOf(p), joined: !!p.seen, ...(p.guest ? { guest: true } : {}) });
+const pub = (p) => ({ id: p.id, name: p.name, role: p.role, roleEs: p.roleEs || '', admin: p.admin, phone: p.phone, color: colorOf(p), photo: photoOf(p), joined: !!p.seen, ...(p.guest ? { guest: true } : {}), ...(HIDDEN.includes(p.id) ? { hidden: true } : {}) });
 
 async function who(req, res) {
   const m = (req.headers.cookie || '').match(/(?:^|;\s*)wct=([^;]+)/);
@@ -174,7 +174,7 @@ const mustStaff = async (id) => { person(await getStaff(), id); return id; };
 const open = {
   async session(b, req, res) { const p = await who(req, res); return { me: p ? pub(p) : null }; },
   // Step 1: the password. Only then are the team's names shown.
-  async enter(b, req) { const d = await checkPassword(b, req); return { people: d.people.map((p) => ({ id: p.id, name: p.name, color: colorOf(p) })) }; },
+  async enter(b, req) { const d = await checkPassword(b, req); return { people: d.people.filter((p) => !HIDDEN.includes(p.id)).map((p) => ({ id: p.id, name: p.name, color: colorOf(p) })) }; },
   // Step 2: who you are.
   async login(b, req, res) {
     const d = await checkPassword(b, req);
@@ -262,7 +262,7 @@ const ops = {
     await update(weekName(to), weekSeed(to), (w) => {
       if (Object.values(w.days).some((d) => d.items.some((x) => !fixed(x)))) throw new Bad('notempty', 409);
       // Standing classes already in this week stay; the copied week's own standing classes are left out so nothing doubles.
-      for (let i = 0; i < 5; i++) { const d = src.w.days[add(src.m, i)], keep = ((w.days[add(to, i)] || {}).items || []).filter(fixed); if (d) w.days[add(to, i)] = { theme: d.theme, items: [...keep, ...d.items.filter((x) => !fixed(x)).map(({ std, ...x }) => ({ ...x, staff: (x.staff || []).filter((p) => !GONE.includes(p)), id: uid('i'), cover: {} }))] }; }
+      for (let i = 0; i < 5; i++) { const d = src.w.days[add(src.m, i)], keep = ((w.days[add(to, i)] || {}).items || []).filter(fixed); if (d) w.days[add(to, i)] = { theme: d.theme, items: [...keep, ...d.items.filter((x) => !fixed(x)).map(({ std, ...x }) => ({ ...x, staff: (x.staff || []).filter((p) => !GONE.includes(p) && !HIDDEN.includes(p)), id: uid('i'), cover: {} }))] }; }
       w.edited = stamp(me);
     });
     return {};
